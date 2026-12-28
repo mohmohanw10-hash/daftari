@@ -1,0 +1,3 @@
+ضع هنا ملف الأذان باسم: adhan.mp3
+Put your adhan audio file here, named: adhan.mp3
+(أو adhan.ogg / adhan.m4a — أي اسم يبدأ بـ adhan يشتغل)

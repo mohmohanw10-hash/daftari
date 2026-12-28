@@ -1,0 +1,25 @@
+# إعدادات Kotlin/Java
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# مخرجات البناء
+app/build/
+/app/release
+*.apk
+*.aab
+
+# المفاتيح: مفتاح التوقيع الثابت (debug.p12) محفوظ في المستودع، والملف المحوّل jks بيتولد وقت البناء
+*.keystore
+*.jks
+keystore/debug.jks
+
+# ملفات النظام
+Thumbs.db

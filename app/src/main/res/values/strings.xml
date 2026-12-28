@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">دفتري</string>
+    <string name="tab_editor">المحرر</string>
+    <string name="tab_recorder">المسجل</string>
+    <string name="tab_tools">أدوات</string>
+    <string name="tab_tasbih">مسبحة</string>
+    <string name="tab_prayer">الصلاة</string>
+    <string name="settings">الإعدادات</string>
+    <string name="bubble_channel">الفقاعة العائمة</string>
+    <string name="bubble_title">دفتري شغال في الخلفية</string>
+    <string name="bubble_text">الفقاعة العائمة ظاهرة فوق التطبيقات</string>
+    <string name="alarm_channel">الأذان والمنبهات</string>
+    <string name="widget_prayer_desc">الصلاة القادمة مع العدّاد</string>
+    <string name="widget_tasbih_desc">عدّاد مسبحة بضغطة</string>
+    <string name="widget_quick_note_desc">زر بيفتح نافذة ملاحظة سريعة</string>
+    <string name="widget_quick_record_desc">زر بيبدأ تسجيل فورًا</string>
+    <string name="widget_scanner_desc">زر بيفتح ماسح المستندات على طول</string>
+    <string name="sc_new_note_short">ملاحظة جديدة</string>
+    <string name="sc_new_note_long">ملاحظة جديدة في دفتري</string>
+    <string name="sc_quick_record_short">تسجيل سريع</string>
+    <string name="sc_quick_record_long">تسجيل سريع من غير فتح التطبيق</string>
+    <string name="widget_today_board_desc">ملخص اليوم وعدد الملاحظات والتذكيرات وأقرب صلاة</string>
+    <string name="widget_today_reminders_desc">تذكيرات النهاردة بقائمة ودوسة تعلّمها تم</string>
+    <string name="widget_latest_notes_desc">آخر الملاحظات اللي اتعدلت</string>
+    <string name="widget_quick_search_desc">يفتح البحث السريع والكيبورد جاهز</string>
+    <string name="widget_audio_text_desc">يختار ملف صوتي ويفرّغه لنص</string>
+    <string name="widget_image_ocr_desc">ياخد صورة ويستخرج نصها</string>
+    <string name="widget_links_desc">آخر الروابط المحفوظة في روابطي</string>
+    <string name="widget_save_link_desc">يحفظ الرابط اللي في الحافظة على طول</string>
+    <string name="widget_recordings_desc">يفتح قائمة التسجيلات على طول</string>
+    <string name="widget_accounts_desc">حسابك بعدّاداته (أيام ومسحوبات وغيرها) مع زر زيادة سريع</string>
+    <string name="widget_quick_clip_desc">يكتب قصاصة سريعة تتحفظ في قسم قصاصات</string>
+    <string name="widget_images_pdf_desc">PDF من صور: يفتح الأداة على طول</string>
+    <string name="widget_vip_contacts_desc">جهات الاتصال الهامة جدًا: اتصال وواتساب بضغطة</string>
+</resources>

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="daftari_new_note"
+        android:shortcutLongLabel="@string/sc_new_note_long"
+        android:shortcutShortLabel="@string/sc_new_note_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.daftari.app.MainActivity"
+            android:targetPackage="com.daftari.app">
+            <extra
+                android:name="new_note"
+                android:value="true" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="daftari_quick_record"
+        android:shortcutLongLabel="@string/sc_quick_record_long"
+        android:shortcutShortLabel="@string/sc_quick_record_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.daftari.app.LockRecordActivity"
+            android:targetPackage="com.daftari.app" />
+    </shortcut>
+
+</shortcuts>

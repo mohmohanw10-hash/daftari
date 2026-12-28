@@ -1,0 +1,741 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- المايك: للتسجيل والإملاء الصوتي -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- الإشعارات (أندرويد ١٣+) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- ٥٫٢١: الاتصال المباشر بضغطة واحدة من جهات الاتصال السريعة -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.GET_ACCOUNTS" />
+    <!-- ٥٫٣٣: إيقاف التسجيل مؤقتًا وقت المكالمات -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- ٥٫٢١: استثناء من تحسين البطارية لمنبهات وتذكيرات موثوقة -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- ٥٫٣٠: حفظ الملفات في Downloads/Pictures على أندرويد ٨ وأقل -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <!-- الاهتزاز -->
+    <!-- البصمة/قفل الجهاز للملاحظات المقفولة -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- المنبهات الدقيقة -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- الفقاعة العائمة فوق التطبيقات -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- الخدمة في المقدمة (الفقاعة) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- التسجيل في الخلفية (خدمة مايك، أندرويد ١٤+) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- تشغيل الأذان والتنبيهات -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- تحميل ملف اللغة للقراءة وموديل التفريغ (مرة واحدة بس) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- الموقع الحالي لحساب مواقيت الصلاة -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- الموقع في الخلفية لتنبيه «وصلت مكان» -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.location"
+        android:required="false" />
+
+    <queries>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+        <package android:name="com.microsoft.office.word" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT" />
+            <data android:mimeType="text/plain" />
+        </intent>
+        <!-- ٥٫٢٥: اكتشاف محركات القراءة بصوت على أندرويد ١١+ -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
+    <application
+        android:name=".DaftariApp"
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Daftari">
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode|smallestScreenSize|screenLayout"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+
+            <!-- اختصارات الضغط المطوّل على أيقونة التطبيق (٥٫٦) -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- استقبال نص مشترك من تطبيقات تانية -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+
+            <!-- ٥٫٢٦: «افتح باستخدام» روابط الويب → وضع القراءة -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+
+            <!-- استقبال صورة مشتركة -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+
+            <!-- فتح ملف PDF من تطبيق تاني أو من مدير الملفات -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/pdf" />
+                <data android:scheme="file" android:mimeType="application/pdf" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+
+            <!-- ٥٫٢١: «شارك إلى دفتري» لعدة عناصر (صور/نص/PDF) -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+
+            <!-- ٥٫٢٤: استقبال ملف صوتي مشترك من تطبيق تاني (مشاركة ملف واحد أو أكتر) -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+
+            <!-- قائمة «معالجة النص» اللي بتظهر جوه التطبيقات التانية -->
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!-- ٥٫٢٤: شاشة ويدجت «استخراج نص ملف صوتي» -->
+        <activity
+            android:name=".AudioTextActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop" />
+
+        <!-- ٥٫٢٤: شاشة ويدجت «OCR من الصور» -->
+        <activity
+            android:name=".ImageOcrActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop" />
+
+        <!-- ملاحظة سريعة من فقاعة النظام: نافذة شبه شفافة فوق التطبيق اللي وراها -->
+        <activity
+            android:name=".QuickNoteActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- ٥٫١٥: صورة من الكاميرا أو المعرض → ملاحظة جديدة فيها الصورة -->
+        <activity
+            android:name=".QuickImageCaptureActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- ٥٫٢٦: حفظ رابط من الحافظة بضغطة (ويدجت «حفظ رابط» وفقاعة النظام) -->
+        <activity
+            android:name=".QuickSaveLinkActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- ٥٫١٧: اختيار فولدر التسجيل الجاي من الضغطة المطوّلة على فقاعة المايك -->
+        <activity
+            android:name=".RecFolderPickActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- ٥٫٢١: اتصال بضغطة واحدة من الويدجتس — بيطلب إذن الاتصال أول مرة -->
+        <activity
+            android:name=".QuickCallActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- ٥٫٢٠: ويدجت جهة الاتصال السريعة — كتابة الاسم والرقم من الويدجت نفسه -->
+        <activity
+            android:name=".QuickContactWidgetActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- ٥٫٢٠: اختيار جهة لخانة من ويدجت ٤ جهات -->
+        <activity
+            android:name=".QuickContactPickActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- ٥٫٣٤: نقل تسجيل لفولدر (اختيار/إنشاء) من شريط «أضف لفولدر» بعد التسجيل -->
+        <activity
+            android:name=".RecFolderMoveActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- ٥٫٣٤: شاشة ربط ويدجت «جهة اتصال» بجهة محفوظة (وقت التثبيت من «حط ويدجت» أو من قائمة الويدجتس) -->
+        <activity
+            android:name=".QuickContactWidgetConfigActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="اختر جهة الاتصال للويدجت"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- ٥٫٢٠: ويدجت واتساب السريع (بلد + رقم، من غير حفظ كجهة) -->
+        <activity
+            android:name=".QuickWhatsAppActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- تسجيل سريع من شاشة القفل (٥٫٦): بيفتح فوق القفل ويبدأ التسجيل على طول -->
+        <activity
+            android:name=".LockRecordActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
+
+        <!-- بلاطة «دفتري» في الإعدادات السريعة (٥٫٦) -->
+        <service
+            android:name=".RecordTileService"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".AlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".NoteReminderReceiver"
+            android:exported="false" />
+
+        <!-- زر «تسجيل» في إشعار الأدوات (٥٫١٤) -->
+        <receiver
+            android:name=".ToolsNotifyReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".BubbleStopReceiver"
+            android:exported="false" />
+
+        <!-- 5.29: إعادة تشغيل الفقاعة بعد شيل التطبيق من قائمة الأخيرة -->
+        <receiver
+            android:name=".BubbleRestartReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".AdhkarReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".PlaceReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name=".BubbleService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android:foregroundServiceType"
+                android:value="specialUse" />
+        </service>
+
+        <!-- متابعة التسجيل والتطبيق في الخلفية أو مقفول -->
+        <service
+            android:name=".RecordingService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <!-- ويدجتس الشاشة الرئيسية -->
+        <receiver
+            android:name=".PrayerWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/prayer_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".TasbihWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tasbih_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".QuickNoteWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_note_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".QuickRecordWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_record_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ScannerWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/scanner_widget_info" />
+        </receiver>
+
+        <!-- ٥٫١٥: ويدجت الوجوه الأربعة في صف واحد (٤×١) -->
+        <receiver
+            android:name=".IconsRowWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/icons_row_widget_info" />
+        </receiver>
+
+        <!-- ٥٫١٥: ويدجت التمن رموز في صفين (٤×٢) -->
+        <receiver
+            android:name=".IconsGridWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/icons_grid_widget_info" />
+        </receiver>
+
+        <!-- ٥٫١٧: ويدجت الملاحظة ٤×١ -->
+        <receiver
+            android:name=".NoteWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/note_widget_info" />
+        </receiver>
+
+        <!-- ٥٫١٧: ويدجت الملاحظة ١×١ -->
+        <receiver
+            android:name=".NoteSmallWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/note_small_widget_info" />
+        </receiver>
+
+        <!-- ٥٫١٨: ويدجت قائمة أسعار المستقلة -->
+        <receiver
+            android:name=".PriceListWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/pricelist_widget_info" />
+        </receiver>
+
+        <!-- ٥٫٢٠: ويدجت جهة اتصال سريعة (١×١ / ٢×١) -->
+        <receiver
+            android:name=".QuickContactWidgetProvider"
+            android:exported="false"
+            android:label="دفتري: إضافة جهة اتصال جديدة">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_contact_widget_info" />
+        </receiver>
+
+        <!-- ٥٫٢٠: ويدجت ٤ جهات اتصال (٢×٢) -->
+        <receiver
+            android:name=".QuickContacts4WidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_contacts4_widget_info" />
+        </receiver>
+
+        <!-- ٥٫٢٠: ويدجت واتساب سريع -->
+        <receiver
+            android:name=".QuickWhatsAppWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_whatsapp_widget_info" />
+        </receiver>
+
+        <!-- ٥٫٣٤: ويدجت جهة اتصال محفوظة (لكل جهة ويدجت بمزاجه — الاسم والرقم وزر اتصال وزر واتساب) -->
+        <receiver
+            android:name=".QuickContactBoundWidgetProvider"
+            android:exported="false"
+            android:label="دفتري: جهة اتصال"
+            android:configure="com.daftari.app.QuickContactWidgetConfigActivity">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_contact_bound_widget_info" />
+        </receiver>
+
+        <!-- ٥٫٢٢: ويدجت لوحة اليوم ٤×٢ -->
+        <receiver
+            android:name=".TodayBoardWidgetProvider"
+            android:exported="false"
+            android:label="دفتري: لوحة اليوم">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/today_board_widget_info" />
+        </receiver>
+
+        <!-- ٥٫٢٢: ويدجت تذكيرات النهاردة ٤×٢ -->
+        <receiver
+            android:name=".TodayRemindersWidgetProvider"
+            android:exported="false"
+            android:label="دفتري: تذكيرات النهاردة">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/today_reminders_widget_info" />
+        </receiver>
+
+        <!-- ٥٫٢٢: ويدجت آخر الملاحظات ٤×٢ -->
+        <receiver
+            android:name=".LatestNotesWidgetProvider"
+            android:exported="false"
+            android:label="دفتري: آخر الملاحظات">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/latest_notes_widget_info" />
+        </receiver>
+
+        <!-- ٥٫٢٤: ويدجت استخراج نص ملف صوتي -->
+        <receiver
+            android:name=".AudioTextWidgetProvider"
+            android:exported="false"
+            android:label="دفتري: استخراج نص ملف صوتي">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/audio_text_widget_info" />
+        </receiver>
+
+        <!-- ٥٫٢٤: ويدجت OCR من الصور -->
+        <receiver
+            android:name=".ImageOcrWidgetProvider"
+            android:exported="false"
+            android:label="دفتري: OCR من الصور">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/image_ocr_widget_info" />
+        </receiver>
+
+        <!-- ٥٫٢٢: ويدجت بحث سريع ٢×١ -->
+        <receiver
+            android:name=".QuickSearchWidgetProvider"
+            android:exported="false"
+            android:label="دفتري: بحث سريع">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_search_widget_info" />
+        </receiver>
+
+        <!-- ٥٫٢٦: ويدجت روابطي ٤×٢ -->
+        <receiver
+            android:name=".LinksWidgetProvider"
+            android:exported="false"
+            android:label="دفتري: روابطي">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/links_widget_info" />
+        </receiver>
+
+        <!-- ٥٫٢٦: ويدجت حفظ رابط ٢×١ -->
+        <receiver
+            android:name=".SaveLinkWidgetProvider"
+            android:exported="false"
+            android:label="دفتري: حفظ رابط">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/save_link_widget_info" />
+        </receiver>
+
+        <!-- ٥٫٣١: ويدجت قائمة التسجيلات (٢×١) — يفتح قائمة التسجيلات بس -->
+        <receiver
+            android:name=".RecordingsWidgetProvider"
+            android:exported="false"
+            android:label="دفتري: قائمة التسجيلات">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/recordings_widget_info" />
+        </receiver>
+
+        <!-- ٥٫٣٢: «احفظ في دفتري» — استقبال أي ملف من واتساب أو أي تطبيق -->
+        <activity
+            android:name=".SaveFileActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="احفظ في دفتري"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter android:label="احفظ في دفتري">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/*" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+            <intent-filter android:label="احفظ في دفتري">
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/*" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        </activity>
+
+        <!-- ٥٫٣٢: «قصاصة» سريعة من الفقاعة أو ويدجت «قصاصة» -->
+        <activity
+            android:name=".QuickClipActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- ٥٫٣٢: شاشة اختيار حساب ويدجت «الحسابات» (وقت إضافة الويدجت ومن ✎) -->
+        <activity
+            android:name=".AccountsWidgetConfigActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="اختر حساب الويدجت"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- ٥٫٣٢: زر ＋ بتاع عدّاد الأرقام في ويدجت «الحسابات» -->
+        <receiver
+            android:name=".AccountsWidgetActionReceiver"
+            android:exported="false" />
+
+        <!-- ٥٫٣٢: ويدجت «الحسابات» — ويدجت لكل حساب -->
+        <receiver
+            android:name=".AccountsWidgetProvider"
+            android:exported="false"
+            android:label="دفتري: الحسابات"
+            android:configure="com.daftari.app.AccountsWidgetConfigActivity">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/accounts_widget_info" />
+        </receiver>
+
+        <!-- ٥٫٣٢: ويدجت «قصاصة» ٢×١ -->
+        <receiver
+            android:name=".QuickClipWidgetProvider"
+            android:exported="false"
+            android:label="دفتري: قصاصة">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_clip_widget_info" />
+        </receiver>
+
+        <!-- ٥٫٣٦: ويدجت «جهات الاتصال الهامة جدًا» -->
+        <receiver
+            android:name=".VipContactsWidgetProvider"
+            android:exported="false"
+            android:label="دفتري: الهام جدًا">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/vip_contacts_widget_info" />
+        </receiver>
+
+        <!-- ٥٫٣٦: ويدجت «PDF من صور» -->
+        <receiver
+            android:name=".ImagesPdfWidgetProvider"
+            android:exported="false"
+            android:label="دفتري: PDF من صور">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/images_pdf_widget_info" />
+        </receiver>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>

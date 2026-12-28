@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/wi_row_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_icons_bg"
+    android:orientation="horizontal"
+    android:padding="4dp">
+
+    <ImageView
+        android:id="@+id/wi_note"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:contentDescription="ملاحظة جديدة"
+        android:padding="9dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_daf_note" />
+
+    <ImageView
+        android:id="@+id/wi_camera"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:contentDescription="صورة من الكاميرا"
+        android:padding="9dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_daf_camera" />
+
+    <ImageView
+        android:id="@+id/wi_gallery"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:contentDescription="صورة من المعرض"
+        android:padding="9dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_daf_gallery" />
+
+    <ImageView
+        android:id="@+id/wi_record"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:contentDescription="تسجيل صوتي"
+        android:padding="9dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_daf_mic" />
+</LinearLayout>
