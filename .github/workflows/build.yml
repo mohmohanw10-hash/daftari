@@ -21,7 +21,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Fetch source from bootstrap release (only when app/ is absent)
-        if: ${{ hashFiles('app/build.gradle.kts') 9= '' }}
+        if: ${{ hashFiles('app/build.gradle.kts') == '' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SRC_TAG: ${{ github.event.inputs.source_tag || 'src-5.40' }}
@@ -33,80 +33,52 @@ jobs:
           rm -rf keystore
           ls -la app/build.gradle.kts
 
-      - name: Apply 5.46.1 bumps (manifest permission activity + settings card + guide)
+      - name: Apply 5.46.1 bumps (manifest + settings card + guide version)
         if: ${{ hashFiles('app/build.gradle.kts') != '' }}
         run: |
           set -e
           python3 - <<'PY'
           import io
 
-          def rd(p): return io.open(p, encoding='utf-8').read()
-          def wr(p, s): io.open(p, 'w', encoding='utf-8').write(s)
+          def rd(p):
+              return io.open(p, encoding='utf-8').read()
 
-          # 1) Manifest: speech recognition service visibility + permission activity
+          def wr(p, s):
+              io.open(p, 'w', encoding='utf-8').write(s)
+
           p = 'app/src/main/AndroidManifest.xml'
-          if not __import__('os').path.exists(p):
-              p = 'AndroidManifest.xml'
           s = rd(p)
           if 'android.speech.RecognitionService' not in s:
               old = '        <intent>\n            <action android:name="android.intent.action.TTS_SERVICE" />\n        </intent>\n    </queries>'
               assert old in s, 'queries anchor missing'
-              s = s.replace(old, '        <intent>\n            <action android:name="android.intent.action.TTS_SERVICE" />\n        </intent>\n        <!-- ٥٫٤٦٫١: خدمة التعرف على الصوت عشان الكتابة بالصوت تشتغل على أندرويد ١١+ -->\n        <intent>\n            <action android:name="android.speech.RecognitionService" />\n        </intent>\n    </queries>', 1)
+              s = s.replace(old, '        <intent>\n            <action android:name="android.intent.action.TTS_SERVICE" />\n        </intent>\n        <intent>\n            <action android:name="android.speech.RecognitionService" />\n        </intent>\n    </queries>', 1)
           if 'KbVoicePermActivity' not in s:
-              old = '        <provider\n            android:name="androidx.core.content.FileProvider"'
-              assert old in s, 'provider anchor missing'
-              s = s.replace(old, '        <!-- ٥٫٤٦٫١: شاشة شفافة تطلب إذن المايك للكتابة بالصوت من جوه الكيبورد -->\n        <activity\n            android:name=".KbVoicePermActivity"\n            android:excludeFromRecents="true"\n            android:exported="false"\n            android:launchMode="singleTop"\n            android:theme="@android:style/Theme.Translucent.NoTitleBar" />\n\n' + old, 1)
+              oldp = '        <provider\n            android:name="androidx.core.content.FileProvider"'
+              assert oldp in s, 'provider anchor missing'
+              s = s.replace(oldp, '        <activity\n            android:name=".KbVoicePermActivity"\n            android:excludeFromRecents="true"\n            android:exported="false"\n            android:launchMode="singleTop"\n            android:theme="@android:style/Theme.Translucent.NoTitleBar" />\n\n        <provider\n            android:name="androidx.core.content.FileProvider"', 1)
           wr(p, s)
 
-          # 2) SettingsScreen: version label + 5.46.1 bullet
           p = 'app/src/main/java/com/daftari/app/SettingsScreen.kt'
           s = rd(p)
-          s = s.replace('"دفتري ٥٫٤٦ — محرر', '"دفتري ٥٫٤٦٫١ — محرر')
-          anchor = 'الاقتراحات والتعلّم بيشتغلوا في الخلفية من غير تعليق.",'
-          if '٥٫٤٦٫١: الكتابة بالصوت بقت مستمرة' not in s:
+          s = s.replace('"\u062f\u0641\u062a\u0631\u064a \u0665\u066b\u0664\u0666 \u2014 \u0645\u062d\u0631\u0631', '"\u062f\u0641\u062a\u0631\u064a \u0665\u066b\u0664\u0666\u066b\u0661 \u2014 \u0645\u062d\u0631\u0631')
+          anchor = '\u0627\u0644\u0627\u0642\u062a\u0631\u0627\u062d\u0627\u062a \u0648\u0627\u0644\u062a\u0639\u0644\u0651\u0645 \u0628\u064a\u0634\u062a\u063a\u0644\u0648\u0627 \u0641\u064a \u0627\u0644\u062e\u0644\u0641\u064a\u0629 \u0645\u0646 \u063a\u064a\u0631 \u062a\u0639\u0644\u064a\u0642.",'
+          if '\u0665\u066b\u0664\u0666\u066b\u0661: \u0627\u0644\u0643\u062a\u0627\u0628\u0629 \u0628\u0627\u0644\u0635\u0648\u062a \u0628\u0642\u062a \u0645\u0633\u062a\u0645\u0631\u0629' not in s:
               assert anchor in s, 'settings anchor missing'
-              s = s.replace(anchor, anchor + '\n                    "• ٥٫٤٦٫١: الكتابة بالصوت بقت مستمرة — زرار 🎤 بيفضل سامع لحد ما تدوس ⏹، وأي سكوت أو وقفة بيرجع يسمع لوحده فورًا، ومهلة السكوت ١٠ ثواني قبل تثبيت الجملة (تتظبط ٥/١٠/١٥ ثانية من إعدادات الكيبورد من ☰ أو من كارت «كيبورد دفتري»). وبيطلب إذن المايك من جوه الكيبورد ويكمّل لوحده أول ما تسمح. وتحسين توقّع الكلمة التالية في العربي والإنجليزي والفرنسي: قاموس كلمات شائعة أكبر، وترجيح بالسياق (آخر كلمتين) مع تنعيم الاحتمالات.",', 1)
+              s = s.replace(anchor, '\u0627\u0644\u0627\u0642\u062a\u0631\u0627\u062d\u0627\u062a \u0648\u0627\u0644\u062a\u0639\u0644\u0651\u0645 \u0628\u064a\u0634\u062a\u063a\u0644\u0648\u0627 \u0641\u064a \u0627\u0644\u062e\u0644\u0641\u064a\u0629 \u0645\u0646 \u063a\u064a\u0631 \u062a\u0639\u0644\u064a\u0642.",\n                    "\u2022 \u0665\u066b\u0664\u0666\u066b\u0661: \u0627\u0644\u0643\u062a\u0627\u0628\u0629 \u0628\u0627\u0644\u0635\u0648\u062a \u0628\u0642\u062a \u0645\u0633\u062a\u0645\u0631\u0629 (\u0627\u0644\u0645\u0627\u064a\u0643 \u064a\u0641\u0636\u0644 \u0634\u063a\u0627\u0644 \u0644\u062d\u062f \u0645\u0627 \u062a\u062f\u0648\u0633 \u23f9\u060c \u0648\u0625\u0639\u0627\u062f\u0629 \u0633\u0645\u0627\u0639 \u062a\u0644\u0642\u0627\u0626\u064a\u060c \u0648\u0645\u0647\u0644\u0629 \u0633\u0643\u0648\u062a \u0661\u0660 \u062b\u0648\u0627\u0646\u064a \u062a\u062a\u0638\u0628\u0637 \u0665/\u0661\u0660/\u0661\u0665 \u0645\u0646 \u0625\u0639\u062f\u0627\u062f\u0627\u062a \u0627\u0644\u0643\u064a\u0628\u0648\u0631\u062f\u060c \u0648\u0625\u0630\u0646 \u0627\u0644\u0645\u0627\u064a\u0643 \u0645\u0646 \u062c\u0648\u0647 \u0627\u0644\u0643\u064a\u0628\u0648\u0631\u062f). \u0648\u0627\u0644\u0634\u0631\u064a\u0637 \u0627\u0644\u0633\u0641\u0644\u064a \u0628\u0642\u0649 \u0646\u0635\u0641 \u0633\u0645\u0643\u0647 \u0648\u0634\u0631\u064a\u0637 \u0627\u0644\u0623\u062f\u0648\u0627\u062a \u0643\u0628\u0631 \u0634\u0648\u064a\u0629. \u0648\u062a\u0648\u0642\u0651\u0639 \u0627\u0644\u0643\u0644\u0645\u0629 \u0627\u0644\u062a\u0627\u0644\u064a\u0629 \u0627\u062a\u062d\u0633\u0651\u0646 \u0641\u064a \u0627\u0644\u0639\u0631\u0628\u064a \u0648\u0627\u0644\u0625\u0646\u062c\u0644\u064a\u0632\u064a \u0648\u0627\u0644\u0641\u0631\u0646\u0633\u064a (\u0642\u0627\u0645\u0648\u0633 \u0623\u0643\u0628\u0631 + \u0633\u064a\u0627\u0642 \u0622\u062e\u0631 \u0643\u0644\u0645\u062a\u064a\u0646 + \u062a\u0646\u0639\u064a\u0645 \u0627\u062d\u062a\u0645\u0627\u0644\u0627\u062a).",', 1)
           wr(p, s)
 
-          # 3) Guide footer version
           p = 'app/src/main/java/com/daftari/app/Guide.kt'
           s = rd(p)
-          s = s.replace('"الإصدار ٥٫٤٦ • "', '"الإصدار ٥٫٤٦٫١ • "')
+          s = s.replace('"\u0627\u0644\u0625\u0635\u062f\u0627\u0631 \u0665\u066b\u0664\u0666 \u2022 "', '"\u0627\u0644\u0625\u0635\u062f\u0627\u0631 \u0665\u066b\u0664\u0666\u066b\u0661 \u2022 "')
           wr(p, s)
-
-          # 4) V546Guide: new card 204
-          p = 'app/src/main/java/com/daftari/app/V546Guide.kt'
-          s = rd(p)
-          if '٢٠٤) إصلاح الكتابة بالصوت' not in s:
-              card = ''',
-                  V56GuideCard(
-                      keywords = "كيبورد دفتري الكتابة بالصوت ٥٫٤٦٫١ زرار المايك بيقفل الاستماع المستمر الوضع المستمر مهلة السكوت ١٠ ثواني إذن المايك",
-                      title = "٢٠٤) إصلاح الكتابة بالصوت — استماع مستمر (٥٫٤٦٫١)",
-                      body = "• زرار 🎤 كان بيقفل لوحده على طول — بقى «الوضع المستمر»: المايك يفضل شغال لحد ما تدوس 🎤 (⏹) تاني، والكلام بيتكتب أول بأول، وأي سكوت أو وقفة بيرجع يسمع لوحده فورًا.\\n" +
-                          "• مهلة السكوت قبل تثبيت الجملة ١٠ ثواني افتراضيًا، وتقدر تظبطها ٥ / ١٠ / ١٥ ثانية من ☰ ← «مهلة السكوت» جوه الكيبورد، وتقفل «الوضع المستمر» من نفس المكان لو عايز استماع جملة واحدة بس.\\n" +
-                          "• لو إذن المايك مش مسموح، الكيبورد بيطلبه بنفسه أول ما تدوس 🎤 (أو من ☰ ← «إذن المايك») وبيكمّل الاستماع لوحده أول ما توافق.\\n" +
-                          "• المستمع واحد على خدمة الكيبورد طول الوقت مش بيتقفل مع كل نتيجة، وزر 🎤 بينبض وهو سامع، ولو الكتابة بالصوت مش متاحة على الجهاز بتظهر رسالة «الكتابة بالصوت مش متاحة على الجهاز — جرّب تاني».\\n" +
-                          "• الشريط السفلي (المسافة واللي جنبها) سمكه بقى نصف سمكه، وشريط الأدوات العلوي كبر شوية، والكيبورد صغر سنة.\\n" +
-                          "• توقّع الكلمة التالية اتحسّن في التلات لغات: قاموس كلمات شائعة مزروع أكبر لكل لغة، وتعلّم أقوى من كتاباتك (ثنائي وثلاثي بتنعيم احتمالات وترجيح خفيف بالتكرار)، والاقتراح بيراعي آخر كلمة وآخر كلمتين مع ترتيب أفضل ٣.\\n\\n" +
-                          "مثال: دوس 🎤 → اتكلم → اسكت ثانية → كمّل كلامك عادي؛ الكلام كله يتكتب. تدوس ⏹ لما تخلص."
-                  )'''
-              idx = s.rstrip().rfind(')')
-              assert idx > 0, 'guide end missing'
-              s = s[:idx] + card + s[idx:]
-          wr(p, s)
-          print('5.46.1 patches applied')
+          print('5.46.1 bumps applied')
           PY
 
-      - name: Apply 5.46.1 keyboard fix (voice rewrite + layout + suggestions)
+      - name: Apply 5.46.1 keyboard fix (voice + continuous dictation + layout + predictions)
         if: ${{ hashFiles('v5461-kb.b64') != '' }}
         run: |
           set -e
           gunzip -c v5461-kb.b64 > /tmp/kb.diff
-          python3 - <<'PY'
-          python3 - <<'PY'
-          python3 - <<'PY'
-          python3 - <<'PY'
-          python3 - <<'PY'
           python3 - <<'PY'
           import io, re
 
@@ -135,13 +107,15 @@ jobs:
               for old_start, hunk in hunks:
                   target = old_start - 1
                   while idx < target and idx < len(src):
-                      out.append(src[idx]); idx += 1
+                      out.append(src[idx])
+                      idx += 1
                   for hl in hunk:
                       tag = hl[:1]
                       if tag == ' ':
                           if idx >= len(src) or src[idx].rstrip('\n') != hl[1:]:
                               raise SystemExit('context mismatch at line %d' % (idx + 1))
-                          out.append(src[idx]); idx += 1
+                          out.append(src[idx])
+                          idx += 1
                       elif tag == '-':
                           if idx >= len(src) or src[idx].rstrip('\n') != hl[1:]:
                               raise SystemExit('remove mismatch at line %d' % (idx + 1))
@@ -149,7 +123,8 @@ jobs:
                       elif tag == '+':
                           out.append(hl[1:] + '\n')
               while idx < len(src):
-                  out.append(src[idx]); idx += 1
+                  out.append(src[idx])
+                  idx += 1
               return ''.join(out)
 
           p = 'app/src/main/java/com/daftari/app/V545Keyboard.kt'
@@ -251,7 +226,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view v5.46.1-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.46.1-app -R "${{ github.repository }}" --title "Daftari 5.46.1" --notes "Daftari 5.46.1 (versionCode 62) — إصلاح الكتابة بالصوت (استماع مستمر + مهلة سكوت + إذن المايك) + شريط سفلي أنحف"
+          gh release view v5.46.1-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.46.1-app -R "${{ github.repository }}" --title "Daftari 5.46.1" --notes "Daftari 5.46.1 (versionCode 62): continuous voice typing + mic permission + slimmer bottom row + better next-word predictions"
 
       - name: Upload APK to release v5.46.1-app
         env:
