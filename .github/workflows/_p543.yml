@@ -18,4 +18,5 @@ jobs:
           git apply --whitespace=nowarn /tmp/p543.patch
           git add -A
           git -c user.name='daftari-bot' -c user.email='daftari-bot@users.noreply.github.com' commit -m "دفتری 5.43: حل جذري لحافظة النصوص + تشخيص + فقاعة الحافظة العائمة + فقاعة أطول"
+          git pull --rebase origin main
           git push origin HEAD:main
