@@ -1,0 +1,31 @@
+name: Patch 5.41b apply
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and apply patch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p /tmp/p
+          gh release download p541-patch -R "${{ github.repository }}" -p 'p541b.zip' -D /tmp/p --clobber
+          cd /tmp/p && unzip -o -q p541b.zip -d x
+          cd "$GITHUB_WORKSPACE"
+          cp -a /tmp/p/x/. .
+          git config user.name "daftari-bot"
+          git config user.email "daftari-bot@users.noreply.github.com"
+          git add -A
+          git status --short | head -60
+          if git diff --cached --quiet; then echo "nothing to commit"; else
+            git commit -m "دفتری 5.41: حفظ تلقائي فوري بإمكانية الوصول (اختياري)"
+            git push origin HEAD:main
+            echo "pushed $(git rev-parse HEAD)"
+          fi
