@@ -1,4 +1,4 @@
-name: Build Daftari 5.44 APK
+name: Build Daftari 5.45 APK
 
 on:
   workflow_dispatch:
@@ -16,7 +16,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -42,7 +41,7 @@ jobs:
           rm -rf keystore
           git add -A
           if git diff --cached --quiet; then echo "source already committed"; exit 0; fi
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.44) [skip ci]"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.45) [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME:-main}"
 
       - name: Set up JDK 17
@@ -88,6 +87,18 @@ jobs:
           sha256sum "$APK" >> build-info.txt
           cat build-info.txt
 
+      - name: Verify the keyboard IME service is in the APK
+        run: |
+          set -e
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump xmltree "$APK" --file AndroidManifest.xml | grep -q "DaftariKeyboardService"
+          if ! unzip -l "$APK" | grep -q "method.xml"; then
+            echo "::error::keyboard method.xml resource is missing from the APK"
+            exit 1
+          fi
+          echo "clean: keyboard service and method.xml packaged"
+
       - name: Verify no JAR signature files in the APK
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
@@ -107,20 +118,20 @@ jobs:
           echo "clean: PDFBox resources are packaged"
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/daftari-5.44-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/daftari-5.45-debug.apk
 
-      - name: Ensure release v5.44-app
+      - name: Ensure release v5.45-app
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view v5.44-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.44-app -R "${{ github.repository }}" --title "Daftari 5.44" --notes "Daftari 5.44 (versionCode 59)"
+          gh release view v5.45-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.45-app -R "${{ github.repository }}" --title "Daftari 5.45" --notes "Daftari 5.45 (versionCode 60)"
 
-      - name: Upload APK to release v5.44-app
+      - name: Upload APK to release v5.45-app
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          ls -la app/build/outputs/apk/debug/daftari-5.44-debug.apk
-          sha256sum app/build/outputs/apk/debug/daftari-5.44-debug.apk
-          gh release upload v5.44-app app/build/outputs/apk/debug/daftari-5.44-debug.apk -R "${{ github.repository }}" --clobber
-          gh release upload v5.44-app build-info.txt -R "${{ github.repository }}" --clobber
+          ls -la app/build/outputs/apk/debug/daftari-5.45-debug.apk
+          sha256sum app/build/outputs/apk/debug/daftari-5.45-debug.apk
+          gh release upload v5.45-app app/build/outputs/apk/debug/daftari-5.45-debug.apk -R "${{ github.repository }}" --clobber
+          gh release upload v5.45-app build-info.txt -R "${{ github.repository }}" --clobber
