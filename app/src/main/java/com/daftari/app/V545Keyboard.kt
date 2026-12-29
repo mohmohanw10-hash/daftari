@@ -14,8 +14,11 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.inputmethodservice.InputMethodService
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -25,6 +28,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -94,6 +98,55 @@ object KbPrefs {
 
     fun setSuggestOn(ctx: Context, v: Boolean) {
         sp(ctx).edit().putBoolean("kb_suggest", v).apply()
+    }
+
+    /** ٥٫٤٦: الوضع السابق — ٣ صفوف حروف زي ٥٫٤٥ (افتراضي: مقفول يعني ٤ صفوف). */
+    fun oldLayout(ctx: Context): Boolean = sp(ctx).getBoolean("kb_old_layout", false)
+
+    fun setOldLayout(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("kb_old_layout", v).apply()
+    }
+
+    /** ٥٫٤٦: شريط آخر المنسوخات جوه الكيبورد — افتراضيًا مفعّل. */
+    fun clipStrip(ctx: Context): Boolean = sp(ctx).getBoolean("kb_clip_strip", true)
+
+    fun setClipStrip(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("kb_clip_strip", v).apply()
+    }
+
+    /** ٥٫٤٦: صوت الأزرار — افتراضيًا مقفول. */
+    fun sound(ctx: Context): Boolean = sp(ctx).getBoolean("kb_sound", false)
+
+    fun setSound(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("kb_sound", v).apply()
+    }
+
+    /** ٥٫٤٦: اهتزاز الأزرار — افتراضيًا مقفول. */
+    fun haptic(ctx: Context): Boolean = sp(ctx).getBoolean("kb_haptic", false)
+
+    fun setHaptic(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("kb_haptic", v).apply()
+    }
+
+    /** ٥٫٤٦: تصحيح الإملاء — افتراضيًا مفعّل. */
+    fun autoCorrect(ctx: Context): Boolean = sp(ctx).getBoolean("kb_autocorrect", true)
+
+    fun setAutoCorrect(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("kb_autocorrect", v).apply()
+    }
+
+    /** ٥٫٤٦: حرف كبير أول الجملة (إنجليزي/فرنسي) — افتراضيًا مفعّل. */
+    fun autoCap(ctx: Context): Boolean = sp(ctx).getBoolean("kb_autocap", true)
+
+    fun setAutoCap(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("kb_autocap", v).apply()
+    }
+
+    /** ٥٫٤٦: مسافة تلقائية بعد النقطة — افتراضيًا مفعّل. */
+    fun autoSpace(ctx: Context): Boolean = sp(ctx).getBoolean("kb_autospace", true)
+
+    fun setAutoSpace(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("kb_autospace", v).apply()
     }
 
     /** هل الكيبورد مفعّل في إعدادات النظام؟ */
@@ -307,7 +360,7 @@ object KbModel {
  */
 object KbLearn {
 
-    data class Sug(val word: String, val complete: Boolean)
+    data class Sug(val word: String, val complete: Boolean, val correction: Boolean = false)
 
     private class LangData {
         val uni = HashMap<String, Int>()
@@ -492,9 +545,128 @@ object KbLearn {
         }
     }
 
+    // ٥٫٤٦: كلمات شائعة مزروعة جوه الكيبورد — تصحيح الإملاء من غير أي تنزيل ولا نت
+    private val COMMON: Map<String, List<String>> = mapOf(
+        "ar" to listOf(
+            "في", "من", "على", "إلى", "عن", "أن", "إن", "كان", "كانت", "يكون", "تكون",
+            "هذا", "هذه", "ذلك", "التي", "الذي", "الذين", "ما", "لا", "يا", "هو", "هي",
+            "أنا", "أنت", "نحن", "هم", "كل", "بعض", "عند", "مع", "بعد", "قبل", "بين",
+            "حتى", "لو", "إذا", "قد", "لقد", "لم", "لن", "سوف", "كنت", "أريد", "عايز",
+            "عايزة", "مش", "إيه", "ايه", "ازاي", "إزاي", "فين", "مين", "ليه", "كده",
+            "كدا", "جدا", "جدًا", "دلوقتي", "اليوم", "بكرة", "أمس", "الأسبوع", "الشهر",
+            "السنة", "صباح", "مساء", "خير", "شكرا", "شكراً", "سلام", "عليكم", "مرحبا",
+            "أهلا", "تمام", "حسنا", "ماشي", "طيب", "الله", "ربنا", "الحمد", "سبحان",
+            "إن", "شاء", "محمد", "أحمد", "علي", "حسن", "حسين", "مصر", "القاهرة",
+            "الكاميرون", "واتساب", "رقم", "تليفون", "موبايل", "رسالة", "رسائل", "بيت",
+            "شغل", "فلوس", "جنيه", "فرنك", "سعر", "حساب", "حسابي", "أقساط", "قسط",
+            "دفعة", "عميل", "مشتري", "بيع", "شراء", "برنامج", "تطبيق", "كيبورد",
+            "حافظة", "نصوص", "ملاحظة", "ملاحظات", "ملف", "ملفات", "صورة", "صور",
+            "صوت", "تسجيل", "اجتماع", "مكالمة", "تذكير", "مهمة", "موعد", "وقت",
+            "ساعة", "يوم", "أسبوع", "دقيقة", "ثانية", "نعم", "ممكن", "لازم", "أحب",
+            "أحبك", "حبيبي", "بخير", "كويس", "زين", "حلو", "جميل", "كبير", "صغير",
+            "جديد", "قديم", "سريع", "بطيء", "قريب", "بعيد", "فوق", "تحت", "أمام",
+            "خلف", "يمين", "شمال", "هنا", "هناك", "سمحت", "آسف", "عفوا", "عفواً",
+            "السلام", "عليكم", "ورحمة", "وبركاته", "إنشاء", "الله", "سبحانه", "تعالى"
+        ),
+        "en" to listOf(
+            "the", "be", "to", "of", "and", "a", "in", "that", "have", "i", "it",
+            "for", "not", "on", "with", "he", "as", "you", "do", "at", "this", "but",
+            "his", "by", "from", "they", "we", "say", "her", "she", "or", "an",
+            "will", "my", "one", "all", "would", "there", "their", "what", "so",
+            "up", "out", "if", "about", "who", "get", "which", "go", "me", "when",
+            "make", "can", "like", "time", "no", "just", "him", "know", "take",
+            "people", "into", "year", "your", "good", "some", "could", "them", "see",
+            "other", "than", "then", "now", "look", "only", "come", "its", "over",
+            "think", "also", "back", "after", "use", "two", "how", "our", "work",
+            "first", "well", "way", "even", "new", "want", "because", "any", "these",
+            "give", "day", "most", "us", "ok", "okay", "thanks", "thank", "please",
+            "yes", "hi", "hello", "sorry", "welcome", "sure", "great", "fine", "love",
+            "today", "tomorrow", "yesterday", "money", "phone", "number", "message",
+            "home", "price", "total", "hello", "morning", "night", "goodbye"
+        ),
+        "fr" to listOf(
+            "le", "la", "les", "de", "des", "du", "un", "une", "et", "à", "il", "elle",
+            "est", "sont", "je", "tu", "nous", "vous", "ils", "elles", "que", "qui",
+            "ne", "pas", "dans", "pour", "sur", "avec", "ce", "cette", "ces", "mon",
+            "ma", "mes", "ton", "ta", "tes", "son", "sa", "ses", "au", "aux", "en",
+            "par", "plus", "moins", "bien", "très", "oui", "non", "merci", "bonjour",
+            "salut", "bonsoir", "pardon", "d'accord", "demain", "aujourd'hui", "hier",
+            "temps", "argent", "maison", "travail", "prix", "total", "message",
+            "téléphone", "beaucoup", "comment", "ça", "va", "bonne", "nuit", "journée"
+        )
+    )
+
+    private val commonNormCache = HashMap<String, Set<String>>()
+
+    private fun commonNorm(lang: String): Set<String> = synchronized(lock) {
+        commonNormCache.getOrPut(lang) {
+            COMMON[lang].orEmpty().map { norm(lang, it) }.toSet()
+        }
+    }
+
+    private fun editDistance(a: String, b: String, max: Int): Int {
+        if (kotlin.math.abs(a.length - b.length) > max) return max + 1
+        val n = a.length
+        val m = b.length
+        var prev = IntArray(m + 1) { it }
+        var cur = IntArray(m + 1)
+        for (i in 1..n) {
+            cur[0] = i
+            var rowMin = cur[0]
+            for (j in 1..m) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                cur[j] = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+                if (cur[j] < rowMin) rowMin = cur[j]
+            }
+            if (rowMin > max) return max + 1
+            val t = prev
+            prev = cur
+            cur = t
+        }
+        return prev[m]
+    }
+
+    /** ٥٫٤٦: أقرب كلمة صحيحة للكلمة اللي بتتكتب (من الشائعة + اللي المستخدم اتعلمه). */
+    private fun correctWord(lang: String, d: LangData, currentRaw: String): String? {
+        val cur = cleanWord(currentRaw)
+        if (cur.length < 3) return null
+        val nc = norm(lang, cur)
+        val maxD = if (nc.length <= 4) 1 else 2
+        val common = commonNorm(lang)
+        if (common.contains(nc) || d.uni.containsKey(cur)) return null
+        var best: String? = null
+        var bestScore = Int.MAX_VALUE
+        for (w in COMMON[lang].orEmpty()) {
+            val k = norm(lang, w)
+            if (k == nc || kotlin.math.abs(k.length - nc.length) > maxD) continue
+            val dist = editDistance(nc, k, maxD)
+            if (dist in 1..maxD) {
+                val score = dist * 1000 - 50
+                if (score < bestScore) {
+                    bestScore = score
+                    best = w
+                }
+            }
+        }
+        for ((w, c) in d.uni) {
+            if (w == cur || kotlin.math.abs(w.length - cur.length) > maxD) continue
+            val k = norm(lang, w)
+            if (k == nc) return null
+            val dist = editDistance(nc, k, maxD)
+            if (dist in 1..maxD) {
+                val score = dist * 1000 - minOf(c, 40)
+                if (score < bestScore) {
+                    bestScore = score
+                    best = w
+                }
+            }
+        }
+        return best
+    }
+
     /**
-     * الاقتراحات: إكمال الكلمة الحالية (لو فيه كلمة بتتكتب) + ٣ كلمات تالية بالتكرار
-     * حسب آخر كلمة أو آخر كلمتين (bigram / trigram).
+     * ٥٫٤٦: الاقتراحات — لو الكلمة الحالية غلط، أول خانة بتبقى الكلمة المصححة (مظللة)
+     * والباقي كلمات تالية؛ لو صح/مفيش تصحيح: إكمال الكلمة + ٣ كلمات تالية بالتكرار.
      */
     fun suggest(ctx: Context, lang: String, rawTokens: List<String>, current: String): List<Sug> {
         val out = ArrayList<Sug>()
@@ -502,7 +674,12 @@ object KbLearn {
         val tokens = rawTokens.map { cleanWord(it) }.filter { it.isNotEmpty() }
         synchronized(lock) {
             val d = data(ctx, lang)
-            if (current.isNotEmpty()) {
+            val fix = if (KbPrefs.autoCorrect(ctx) && current.isNotEmpty()) correctWord(lang, d, current) else null
+            if (fix != null) {
+                out.add(Sug(fix, true, true))
+                seen.add(norm(lang, fix))
+                seen.add(norm(lang, current))
+            } else if (current.isNotEmpty()) {
                 val nc = norm(lang, current)
                 val cands = d.uni.entries.asSequence()
                     .filter { it.key.length > current.length && norm(lang, it.key).startsWith(nc) }
@@ -541,14 +718,17 @@ object KbLearn {
     }
 }
 
-/** ٥٫٤٥: خدمة كيبورد دفتري. */
+/** ٥٫٤٦: خدمة كيبورد دفتري — ٤ صفوف حروف، ارتفاع +١ سم، شريط منسوخات، إيموجي، أسهم، تصحيح إملاء، صوت أسرع. */
 class DaftariKeyboardService : InputMethodService() {
 
     // ------------------------------------------------ الحالة
     private var lang = "ar"
-    private var page = "letters" // letters | symbols | menu
+    private var page = "letters" // letters | symbols | emoji | punct | menu | settings
     private var shift = false
     private var enterLabel = "⏎"
+    private var emojiCat = 0
+    private var keepPage: String? = null
+    private var displayingUpper = false
 
     private var toolbarRow: LinearLayout? = null
     private var keysArea: LinearLayout? = null
@@ -557,12 +737,28 @@ class DaftariKeyboardService : InputMethodService() {
     // شريط الاقتراحات
     private var sugRow: LinearLayout? = null
     private val sugViews = ArrayList<TextView>()
+    private val sugDefaultBg = ArrayList<android.graphics.drawable.Drawable?>()
+    private val sugHiBg = ArrayList<android.graphics.drawable.Drawable?>()
     private var sugList: List<KbLearn.Sug> = emptyList()
     private var lastLearnedWord = ""
     private var lastLearnedPos = -1
 
+    // شريط آخر المنسوخات
+    private var clipRow: LinearLayout? = null
+    private val clipViews = ArrayList<TextView>()
+    private val clipTexts = ArrayList<String>()
+
     private val handler = Handler(Looper.getMainLooper())
+    private val bg = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var repeatRunnable: Runnable? = null
+
+    private val sugCache = object : LinkedHashMap<String, List<KbLearn.Sug>>(64, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, List<KbLearn.Sug>>?
+        ): Boolean = size > 96
+    }
+    private var sugGen = 0
+    private val refreshRunnable = Runnable { doRefreshSuggestions() }
 
     // ------------------------------------------------ الحافظة
     private var cm: ClipboardManager? = null
@@ -587,6 +783,18 @@ class DaftariKeyboardService : InputMethodService() {
 
     private fun px(v: Float): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
 
+    private fun doFeedback(v: View) {
+        if (KbPrefs.haptic(this)) {
+            runCatching { v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
+        }
+        if (KbPrefs.sound(this)) {
+            runCatching {
+                val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                am.playSoundEffect(AudioManager.FX_KEY_CLICK)
+            }
+        }
+    }
+
     // ------------------------------------------------ الحياة
     override fun onCreate() {
         super.onCreate()
@@ -602,6 +810,7 @@ class DaftariKeyboardService : InputMethodService() {
         runCatching { KbLearn.flush(this) }
         runCatching { cm?.removePrimaryClipChangedListener(clipListener) }
         cm = null
+        runCatching { bg.shutdownNow() }
         super.onDestroy()
     }
 
@@ -624,31 +833,54 @@ class DaftariKeyboardService : InputMethodService() {
 
     override fun onCreateInputView(): View {
         lang = KbPrefs.lang(this)
-        page = "letters"
+        val requested = keepPage
+        keepPage = null
+        page = requested ?: "letters"
         shift = false
         val scale = KbPrefs.sizeScale(this)
         val suggestOn = KbPrefs.suggestOn(this)
-        val baseDp = if (suggestOn) 262f else 236f
+        val clipOn = KbPrefs.clipStrip(this)
+        // ٥٫٤٦: الطول زاد ~١ سم عن الافتراضي القديم (262/236 → 325/299)
+        val baseDp = if (suggestOn) 325f else 299f
         val col = FixedColumn(this, px(baseDp * scale))
         col.setBackgroundColor(bgColor)
         col.setPadding(px(1.5f), px(2.5f), px(1.5f), px(2.5f))
 
-        sugViews.clear()
-        sugList = emptyList()
-        if (suggestOn) {
-            sugRow = LinearLayout(this).apply {
+        clipViews.clear()
+        clipTexts.clear()
+        if (clipOn) {
+            val cr = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutDirection = View.LAYOUT_DIRECTION_LTR
             }
-            col.addView(sugRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(25f * scale)))
+            clipRow = cr
+            col.addView(cr, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(21f * scale)))
+            buildClipBar(scale)
+        } else {
+            clipRow = null
+        }
+
+        sugViews.clear()
+        sugDefaultBg.clear()
+        sugHiBg.clear()
+        sugList = emptyList()
+        if (suggestOn) {
+            val sr = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+            }
+            sugRow = sr
+            col.addView(sr, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(23f * scale)))
             buildSuggestBar(scale)
+        } else {
+            sugRow = null
         }
 
         toolbarRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
-        col.addView(toolbarRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(31f * scale)))
+        col.addView(toolbarRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(30f * scale)))
 
         keysArea = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -658,6 +890,8 @@ class DaftariKeyboardService : InputMethodService() {
 
         buildToolbar()
         renderKeys()
+        refreshClipChips()
+        scheduleRefreshSuggestions(60L)
         return col
     }
 
@@ -680,6 +914,8 @@ class DaftariKeyboardService : InputMethodService() {
         buildToolbar()
         renderKeys()
         captureClipboard()
+        refreshClipChips()
+        scheduleRefreshSuggestions(60L)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -694,12 +930,88 @@ class DaftariKeyboardService : InputMethodService() {
         super.onFinishInput()
     }
 
+    private fun rebuildKeeping(pageName: String) {
+        keepPage = pageName
+        runCatching { setInputView(onCreateInputView()) }
+    }
+
+    // ------------------------------------------------ شريط آخر المنسوخات
+    private fun buildClipBar(scale: Float) {
+        val row = clipRow ?: return
+        row.removeAllViews()
+        clipViews.clear()
+        for (i in 0 until 3) {
+            val tv = TextView(this)
+            tv.gravity = Gravity.CENTER_VERTICAL
+            tv.setTextColor(textColor)
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f * scale)
+            tv.isSingleLine = true
+            tv.maxLines = 1
+            tv.ellipsize = android.text.TextUtils.TruncateAt.END
+            tv.includeFontPadding = false
+            tv.setPadding(px(6f), 0, px(6f), 0)
+            val bg = GradientDrawable().apply {
+                cornerRadius = px(5f).toFloat()
+                setColor(specialColor)
+            }
+            tv.background = RippleDrawable(ColorStateList.valueOf(0x332F6FED), bg, null)
+            tv.setOnTouchListener { v, ev ->
+                if (ev.action == MotionEvent.ACTION_DOWN) doFeedback(v)
+                false
+            }
+            tv.setOnClickListener {
+                val idx = i
+                if (idx < clipTexts.size) commitClip(clipTexts[idx])
+            }
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            val m = px(1f)
+            lp.setMargins(m, m, m, m)
+            row.addView(tv, lp)
+            clipViews.add(tv)
+        }
+        setClipChips(emptyList())
+    }
+
+    private fun previewClip(s: String): String {
+        val flat = s.replace('\n', ' ').replace('\r', ' ').trim()
+        return if (flat.length > 22) flat.take(21) + "…" else flat
+    }
+
+    private fun setClipChips(list: List<String>) {
+        clipTexts.clear()
+        clipTexts.addAll(list)
+        for (i in clipViews.indices) {
+            val tv = clipViews[i]
+            val s = list.getOrNull(i)
+            tv.text = if (s != null) "📋 " + previewClip(s) else ""
+            tv.isClickable = s != null
+        }
+    }
+
+    private fun refreshClipChips() {
+        if (clipRow == null) return
+        bg.execute {
+            val recent = runCatching {
+                ClipStore.load(this).sortedByDescending { it.time }.take(3).map { it.text }
+            }.getOrDefault(emptyList())
+            handler.post { if (clipRow != null) setClipChips(recent) }
+        }
+    }
+
+    private fun commitClip(text: String) {
+        val ic = currentInputConnection ?: return
+        ic.commitText(text, 1)
+        learnFromField()
+        scheduleRefreshSuggestions(100)
+    }
+
     // ------------------------------------------------ شريط الاقتراحات
     private fun buildSuggestBar(scale: Float) {
         val row = sugRow ?: return
         row.removeAllViews()
         sugViews.clear()
-        val h = px(23f * scale)
+        sugDefaultBg.clear()
+        sugHiBg.clear()
         val baseSp = 13f * scale
         for (i in 0 until 3) {
             val tv = TextView(this)
@@ -715,7 +1027,18 @@ class DaftariKeyboardService : InputMethodService() {
                 cornerRadius = px(6f).toFloat()
                 setColor(keyColor)
             }
-            tv.background = RippleDrawable(ColorStateList.valueOf(0x332F6FED), bg, null)
+            val normal = RippleDrawable(ColorStateList.valueOf(0x332F6FED), bg, null)
+            val hi = GradientDrawable().apply {
+                cornerRadius = px(6f).toFloat()
+                setColor(if (night) 0xFF2A4A8A.toInt() else 0xFFCFE0FF.toInt())
+            }
+            tv.background = normal
+            sugDefaultBg.add(normal)
+            sugHiBg.add(hi)
+            tv.setOnTouchListener { v, ev ->
+                if (ev.action == MotionEvent.ACTION_DOWN) doFeedback(v)
+                false
+            }
             tv.setOnClickListener {
                 val idx = i
                 if (idx < sugList.size) applySuggestion(sugList[idx])
@@ -735,6 +1058,9 @@ class DaftariKeyboardService : InputMethodService() {
             val s = list.getOrNull(i)
             tv.text = s?.word ?: ""
             tv.isClickable = s != null
+            val isCorr = i == 0 && s?.correction == true
+            tv.background = if (isCorr) sugHiBg.getOrNull(i) else sugDefaultBg.getOrNull(i)
+            tv.setTypeface(null, if (isCorr) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         }
     }
 
@@ -742,7 +1068,7 @@ class DaftariKeyboardService : InputMethodService() {
 
     private fun applySuggestion(s: KbLearn.Sug) {
         val ic = currentInputConnection ?: return
-        if (s.complete) {
+        if (s.complete || s.correction) {
             val before = textBeforeCursor(ic)
             val matches = wordRegex.findAll(before.takeLast(80)).toList()
             val last = matches.lastOrNull()
@@ -751,7 +1077,7 @@ class DaftariKeyboardService : InputMethodService() {
         }
         ic.commitText(s.word + " ", 1)
         learnFromField()
-        refreshSuggestions()
+        scheduleRefreshSuggestions(60)
     }
 
     private fun textBeforeCursor(ic: android.view.inputmethod.InputConnection): String {
@@ -761,7 +1087,6 @@ class DaftariKeyboardService : InputMethodService() {
         return t.substring(0, sel)
     }
 
-    /** يعلّم آخر كلمة اتكتبت في الخانة (بيتسجّل في سجل n-gram للغة الحالية). */
     private fun learnFromField() {
         val ic = currentInputConnection ?: return
         val et = runCatching { ic.getExtractedText(ExtractedTextRequest(), 0) }.getOrNull() ?: return
@@ -773,11 +1098,21 @@ class DaftariKeyboardService : InputMethodService() {
         if (last == lastLearnedWord && sel == lastLearnedPos) return
         lastLearnedWord = last
         lastLearnedPos = sel
-        KbLearn.learnWord(this, lang, last)
-        KbLearn.maybeFlush(this)
+        val lng = lang
+        bg.execute {
+            runCatching {
+                KbLearn.learnWord(this, lng, last)
+                KbLearn.maybeFlush(this)
+            }
+        }
     }
 
-    private fun refreshSuggestions() {
+    private fun scheduleRefreshSuggestions(delay: Long = 90L) {
+        handler.removeCallbacks(refreshRunnable)
+        handler.postDelayed(refreshRunnable, delay)
+    }
+
+    private fun doRefreshSuggestions() {
         if (sugRow == null) return
         if (!KbPrefs.suggestOn(this) || page != "letters") {
             showSuggestions(emptyList())
@@ -809,8 +1144,24 @@ class DaftariKeyboardService : InputMethodService() {
                 tokens = all
             }
         }
-        val sug = KbLearn.suggest(this, lang, tokens.takeLast(3), current)
-        showSuggestions(sug)
+        val lng = lang
+        val key = lng + "|" + tokens.takeLast(3).joinToString(" ") + "|" + current
+        val cached = synchronized(sugCache) { sugCache[key] }
+        if (cached != null) {
+            showSuggestions(cached)
+            return
+        }
+        val gen = ++sugGen
+        val toks = tokens.takeLast(3)
+        bg.execute {
+            val res = runCatching { KbLearn.suggest(this, lng, toks, current) }.getOrDefault(emptyList())
+            handler.post {
+                if (gen == sugGen && page == "letters" && lang == lng) {
+                    synchronized(sugCache) { sugCache[key] = res }
+                    showSuggestions(res)
+                }
+            }
+        }
     }
 
     // ------------------------------------------------ شريط الأدوات
@@ -818,29 +1169,30 @@ class DaftariKeyboardService : InputMethodService() {
         val row = toolbarRow ?: return
         row.removeAllViews()
         val scale = KbPrefs.sizeScale(this)
-        val h = px(28f * scale)
         val baseSp = 12f * scale
 
-        fun add(label: String, weight: Float, special: Boolean, action: () -> Unit): TextView {
+        fun add(label: String, weight: Float, special: Boolean, desc: String, action: () -> Unit): TextView {
             val tv = makeKeyView(label, special, baseSp)
+            tv.contentDescription = desc
             tv.setOnClickListener { action() }
             val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight)
-            val m = px(1.2f)
+            val m = px(1.1f)
             lp.setMargins(m, m, m, m)
             row.addView(tv, lp)
             return tv
         }
 
-        add("☰", 0.9f, true) {
+        add("☰", 0.85f, true, "القايمة") {
             page = if (page == "menu") "letters" else "menu"
             renderKeys()
         }
-        add("تحديد الكل", 1.9f, false) { selectAll() }
-        add("نسخ", 1.05f, false) { copySelection() }
-        add("لصق", 1.05f, false) { pasteFromClipboard() }
-        add("📋", 0.9f, true) { openClipboardScreen() }
-        voiceButton = add(if (voiceActive) "⏹" else "🎤", 0.9f, true) { toggleVoice() }
-        add("✖ مسح الكل", 1.9f, true) { clearAll() }
+        add("☑", 0.8f, true, "تحديد الكل") { selectAll() }
+        add("نسخ", 0.95f, false, "نسخ") { copySelection() }
+        add("لصق", 0.95f, false, "لصق") { pasteFromClipboard() }
+        add("📋", 0.8f, true, "حافظة النصوص") { openClipboardScreen() }
+        voiceButton = add(if (voiceActive) "⏹" else "🎤", 0.8f, true, "كتابة بالصوت") { toggleVoice() }
+        add("⌨", 0.8f, true, "اختيار الكيبورد") { openPicker() }
+        add("🗑", 0.8f, true, "مسح الكل") { clearAll() }
     }
 
     private fun updateVoiceButton() {
@@ -854,7 +1206,10 @@ class DaftariKeyboardService : InputMethodService() {
         val weight: Float = 1f,
         val special: Boolean = false,
         val action: (() -> Unit)? = null,
-        val repeatAction: (() -> Unit)? = null
+        val repeatAction: (() -> Unit)? = null,
+        val longOutput: String? = null,
+        val longAction: (() -> Unit)? = null,
+        val role: String = ""
     )
 
     private fun makeKeyView(label: String, special: Boolean, baseSp: Float): TextView {
@@ -880,28 +1235,115 @@ class DaftariKeyboardService : InputMethodService() {
         tv.background = RippleDrawable(ColorStateList.valueOf(0x332F6FED), bg, null)
         tv.isClickable = true
         tv.isFocusable = false
+        tv.setOnTouchListener { v, ev ->
+            if (ev.action == MotionEvent.ACTION_DOWN) doFeedback(v)
+            false
+        }
         return tv
     }
 
-    private fun attachRepeat(tv: TextView, onTap: (() -> Unit)?, onRepeat: () -> Unit) {
-        tv.setOnClickListener { onTap?.invoke() }
-        tv.setOnLongClickListener {
-            val r = object : Runnable {
-                override fun run() {
-                    onRepeat()
-                    handler.postDelayed(this, 55L)
-                }
+    private fun attachRepeat(
+        tv: TextView,
+        onTap: (() -> Unit)?,
+        onRepeat: () -> Unit,
+        swipeLeft: (() -> Unit)? = null
+    ) {
+        var downX = 0f
+        var repeating = false
+        var swiped = false
+        val r = object : Runnable {
+            override fun run() {
+                repeating = true
+                onRepeat()
+                handler.postDelayed(this, 45L)
             }
-            handler.postDelayed(r, 320L)
-            repeatRunnable = r
-            true
         }
-        tv.setOnTouchListener { _, ev ->
-            if (ev.action == MotionEvent.ACTION_UP || ev.action == MotionEvent.ACTION_CANCEL) {
-                repeatRunnable?.let { handler.removeCallbacks(it) }
-                repeatRunnable = null
+        tv.setOnTouchListener { v, ev ->
+            when (ev.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    doFeedback(v)
+                    downX = ev.rawX
+                    repeating = false
+                    swiped = false
+                    handler.postDelayed(r, 300L)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (swipeLeft != null && !swiped && !repeating && ev.rawX - downX < -px(28f)) {
+                        swiped = true
+                        handler.removeCallbacks(r)
+                        swipeLeft.invoke()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(r)
+                    if (!repeating && !swiped) onTap?.invoke()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(r)
+                    true
+                }
+                else -> false
             }
-            false
+        }
+    }
+
+    private fun attachSpace(tv: TextView) {
+        var downX = 0f
+        var lastX = 0f
+        var lastTapAt = 0L
+        var cursorMode = false
+        val enterCursor = object : Runnable {
+            override fun run() {
+                cursorMode = true
+                lastX = downX
+                runCatching { tv.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
+            }
+        }
+        tv.setOnTouchListener { v, ev ->
+            when (ev.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    doFeedback(v)
+                    downX = ev.rawX
+                    lastX = ev.rawX
+                    cursorMode = false
+                    handler.postDelayed(enterCursor, 320L)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (cursorMode) {
+                        val step = px(7f).coerceAtLeast(1)
+                        val dx = ev.rawX - lastX
+                        val steps = (dx / step).toInt()
+                        if (steps != 0) {
+                            moveCursor(steps)
+                            lastX += steps * step
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(enterCursor)
+                    if (!cursorMode) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastTapAt in 0L..300L) {
+                            lastTapAt = 0L
+                            doubleTapSpace()
+                        } else {
+                            lastTapAt = now
+                            commitKey(" ")
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(enterCursor)
+                    true
+                }
+                else -> false
+            }
         }
     }
 
@@ -912,10 +1354,23 @@ class DaftariKeyboardService : InputMethodService() {
         }
         for (spec in specs) {
             val tv = makeKeyView(spec.label, spec.special, baseSp)
-            if (spec.repeatAction != null) {
-                attachRepeat(tv, spec.action) { spec.repeatAction.invoke() }
-            } else {
-                tv.setOnClickListener { spec.action?.invoke() ?: commitKey(spec.output) }
+            when {
+                spec.role == "back" -> attachRepeat(tv, { backspace() }, { backspace() }, swipeLeft = { deleteLastWord() })
+                spec.role == "space" -> attachSpace(tv)
+                spec.role == "period" -> {
+                    tv.setOnClickListener { commitPeriod() }
+                    tv.setOnLongClickListener { page = "punct"; renderKeys(); true }
+                }
+                spec.repeatAction != null -> attachRepeat(tv, spec.action, { spec.repeatAction.invoke() })
+                spec.longOutput != null -> {
+                    tv.setOnClickListener { commitKey(spec.output) }
+                    tv.setOnLongClickListener { commitKey(spec.longOutput); true }
+                }
+                spec.longAction != null -> {
+                    tv.setOnClickListener { spec.action?.invoke() ?: commitKey(spec.output) }
+                    tv.setOnLongClickListener { spec.longAction.invoke(); true }
+                }
+                else -> tv.setOnClickListener { spec.action?.invoke() ?: commitKey(spec.output) }
             }
             val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, spec.weight)
             val m = px(1.4f)
@@ -935,53 +1390,43 @@ class DaftariKeyboardService : InputMethodService() {
         val scale = KbPrefs.sizeScale(this)
         val letterSp = (16f + (if (lang == "ar") 1.5f else 0f)) * scale
         val specialSp = 12.5f * scale
+        val oldLayout = KbPrefs.oldLayout(this)
 
         when (page) {
             "menu" -> renderMenu(area, scale)
-            "symbols" -> {
-                buildRow(area, numberKeys().map { KeySpec(it, weight = 1f) }, 0.82f, letterSp)
-                for (r in SYMBOL_ROWS) {
-                    buildRow(area, r.map { KeySpec(it, weight = 1f) }, 1f, letterSp)
-                }
-                buildRow(area, symbolsBottomRow(), 1.12f, specialSp)
-            }
+            "settings" -> renderSettings(area, scale)
+            "symbols" -> renderSymbols(area, scale, letterSp, specialSp)
+            "emoji" -> renderEmoji(area, scale)
+            "punct" -> renderPunct(area, scale, letterSp, specialSp)
             else -> {
-                buildRow(area, numberKeys().map { KeySpec(it, weight = 1f) }, 0.82f, letterSp)
-                val rows = letterRows()
+                val nums = numberKeys()
+                val dLong = if (lang == "ar") DIGIT_LONG_AR else DIGIT_LONG_EN
+                buildRow(area, nums.map { KeySpec(it, weight = 1f, longOutput = dLong[it]) }, 0.82f, letterSp)
+                val rows = if (oldLayout) letterRows3() else letterRows4()
+                val upper = shift || autoUpper()
+                displayingUpper = upper
                 for ((idx, r) in rows.withIndex()) {
-                    if (idx == 2) {
+                    if (idx == rows.size - 1) {
                         val specs = ArrayList<KeySpec>()
-                        specs.add(KeySpec("⇧", weight = 1.35f, special = true, action = { toggleShift() }))
-                        for (c in r) {
-                            val out = displayChar(c)
-                            specs.add(KeySpec(out, weight = 1f))
-                        }
-                        specs.add(
-                            KeySpec(
-                                "⌫",
-                                weight = 1.55f,
-                                special = true,
-                                action = { backspace() },
-                                repeatAction = { backspace() }
-                            )
-                        )
+                        specs.add(KeySpec("⇧", weight = 1.2f, special = true, action = { toggleShift() }))
+                        for (c in r) specs.add(KeySpec(displayChar(c, upper), weight = 1f))
+                        specs.add(KeySpec("⌫", weight = 1.5f, special = true, role = "back"))
                         buildRow(area, specs, 1f, letterSp)
                     } else {
-                        buildRow(area, r.map { c -> val out = displayChar(c); KeySpec(out, weight = 1f) }, 1f, letterSp)
+                        buildRow(area, r.map { c -> KeySpec(displayChar(c, upper), weight = 1f) }, 1f, letterSp)
                     }
                 }
-                buildRow(area, lettersBottomRow(), 1.12f, specialSp)
+                buildRow(area, lettersBottomRow(), if (oldLayout) 1.25f else 0.84f, specialSp)
             }
         }
-        refreshSuggestions()
     }
 
-    private fun displayChar(c: String): String {
+    private fun displayChar(c: String, upper: Boolean = shift): String {
         if (lang == "ar") return c
-        return if (shift) c.uppercase() else c.lowercase()
+        return if (upper) c.uppercase() else c.lowercase()
     }
 
-    private fun letterRows(): List<List<String>> {
+    private fun letterRows3(): List<List<String>> {
         val (r1, r2, r3) = when (lang) {
             "en" -> Triple(
                 "qwertyuiop".map { it.toString() },
@@ -995,7 +1440,7 @@ class DaftariKeyboardService : InputMethodService() {
             )
             else -> Triple(
                 if (shift) listOf("َ", "ُ", "ِ", "ً", "ٌ", "ٍ", "ّ", "ْ", "ـ")
-                else listOf("ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح", "ج", "د"),
+                else listOf("ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح", "ج", "د", "ذ"),
                 listOf("ش", "س", "ي", "ب", "ل", "ا", "ت", "ن", "م", "ك", "ط"),
                 listOf("ئ", "ء", "ؤ", "ر", "لا", "ى", "ة", "و", "ز", "ظ")
             )
@@ -1003,42 +1448,166 @@ class DaftariKeyboardService : InputMethodService() {
         return listOf(r1, r2, r3)
     }
 
+    // ٥٫٤٦: توزيعة الحروف على ٤ صفوف — كل الـ٢٨ حرف + ة ى ء ئ ؤ لا (ذ اتضافت)
+    private fun letterRows4(): List<List<String>> {
+        if (lang == "en") return listOf(
+            "qwertyu".map { it.toString() },
+            "iopasdf".map { it.toString() },
+            "ghjklzx".map { it.toString() },
+            "cvbnm".map { it.toString() }
+        )
+        if (lang == "fr") return listOf(
+            "azertyu".map { it.toString() },
+            "iopqsdf".map { it.toString() },
+            "ghjklmw".map { it.toString() },
+            "xcvbn'".map { it.toString() }
+        )
+        return if (shift) listOf(
+            listOf("َ", "ُ", "ِ", "ً", "ٌ", "ٍ", "ّ", "ْ", "ـ"),
+            listOf("ح", "ج", "د", "ذ", "ش", "س", "ي", "ب", "ل"),
+            listOf("ا", "ت", "ن", "م", "ك", "ط", "ئ", "ء"),
+            listOf("ؤ", "ر", "لا", "ى", "ة", "و", "ز", "ظ")
+        ) else listOf(
+            listOf("ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ"),
+            listOf("ح", "ج", "د", "ذ", "ش", "س", "ي", "ب", "ل"),
+            listOf("ا", "ت", "ن", "م", "ك", "ط", "ئ", "ء"),
+            listOf("ؤ", "ر", "لا", "ى", "ة", "و", "ز", "ظ")
+        )
+    }
+
     private fun lettersBottomRow(): List<KeySpec> {
         val q = if (lang == "ar") "؟١٢٣" else "123"
-        val comma = if (lang == "ar") "،" else ","
         return listOf(
-            KeySpec(q, weight = 1.3f, special = true, action = { page = "symbols"; renderKeys() }),
-            KeySpec("🌐", weight = 1f, special = true, action = { cycleLang() }),
-            KeySpec(comma, weight = 1f),
-            KeySpec("مسافة", output = " ", weight = 3.3f),
-            KeySpec(".", weight = 1f),
-            KeySpec(enterLabel, weight = 1.35f, special = true, action = { doEnter() })
+            KeySpec(q, weight = 1.15f, special = true, action = { page = "symbols"; renderKeys() }),
+            KeySpec("🌐", weight = 0.85f, special = true, action = { cycleLang() }),
+            KeySpec("😊", weight = 0.85f, special = true, action = { page = "emoji"; renderKeys() }),
+            KeySpec(" ", output = " ", weight = 2.55f, role = "space"),
+            KeySpec(".", weight = 0.85f, role = "period"),
+            KeySpec("◀", weight = 0.72f, special = true, action = { moveCursor(-1) }, repeatAction = { moveCursor(-1) }),
+            KeySpec("▶", weight = 0.72f, special = true, action = { moveCursor(1) }, repeatAction = { moveCursor(1) }),
+            KeySpec(enterLabel, weight = 1.15f, special = true, action = { doEnter() })
         )
     }
 
-    private fun symbolsBottomRow(): List<KeySpec> {
-        val back = if (lang == "ar") "؟١٢٣" else "ABC"
-        return listOf(
-            KeySpec(back, weight = 1.3f, special = true, action = { page = "letters"; renderKeys() }),
-            KeySpec("🌐", weight = 1f, special = true, action = { cycleLang() }),
-            KeySpec("مسافة", output = " ", weight = 3.3f),
-            KeySpec(
-                "⌫",
-                weight = 1.35f,
-                special = true,
-                action = { backspace() },
-                repeatAction = { backspace() }
-            ),
-            KeySpec(enterLabel, weight = 1.35f, special = true, action = { doEnter() })
-        )
-    }
-
-    private fun renderMenu(area: LinearLayout, scale: Float) {
-        val sp = 14f * scale
+    private fun renderSymbols(area: LinearLayout, scale: Float, letterSp: Float, specialSp: Float) {
+        buildRow(area, numberKeys().map { KeySpec(it, weight = 1f) }, 0.82f, letterSp)
+        for (r in SYMBOL_ROWS) {
+            buildRow(area, r.map { KeySpec(it, weight = 1f) }, 1f, letterSp)
+        }
         buildRow(
             area,
             listOf(
-                KeySpec("⚙ إعدادات كيبورد دفتري", weight = 1f, special = true, action = { openDaftariSettings() }),
+                KeySpec("◀", weight = 1f, special = true, action = { moveCursor(-1) }, repeatAction = { moveCursor(-1) }),
+                KeySpec("▲", weight = 1f, special = true, action = { moveCursorVertical(-1) }, repeatAction = { moveCursorVertical(-1) }),
+                KeySpec("▼", weight = 1f, special = true, action = { moveCursorVertical(1) }, repeatAction = { moveCursorVertical(1) }),
+                KeySpec("▶", weight = 1f, special = true, action = { moveCursor(1) }, repeatAction = { moveCursor(1) })
+            ),
+            0.95f,
+            specialSp
+        )
+        val back = if (lang == "ar") "؟١٢٣" else "ABC"
+        buildRow(
+            area,
+            listOf(
+                KeySpec(back, weight = 1.2f, special = true, action = { page = "letters"; renderKeys() }),
+                KeySpec("🌐", weight = 0.85f, special = true, action = { cycleLang() }),
+                KeySpec(" ", output = " ", weight = 2.8f, role = "space"),
+                KeySpec("⌫", weight = 1.2f, special = true, role = "back"),
+                KeySpec(enterLabel, weight = 1.2f, special = true, action = { doEnter() })
+            ),
+            1.1f,
+            specialSp
+        )
+    }
+
+    private fun renderEmoji(area: LinearLayout, scale: Float) {
+        val catSp = 14f * scale
+        val catRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        for ((i, c) in EMOJI_CATS.withIndex()) {
+            val tv = makeKeyView(c.first, i == emojiCat, catSp)
+            tv.setOnClickListener { emojiCat = i; renderKeys() }
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            val m = px(1.2f)
+            lp.setMargins(m, m, m, m)
+            catRow.addView(tv, lp)
+        }
+        area.addView(catRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.85f))
+        val list = EMOJI_CATS.getOrNull(emojiCat)?.second ?: emptyList()
+        var idx = 0
+        while (idx < list.size) {
+            val chunk = ArrayList<String>()
+            var j = idx
+            while (j < minOf(idx + 8, list.size)) {
+                chunk.add(list[j])
+                j++
+            }
+            while (chunk.size < 8) chunk.add("")
+            buildRow(
+                area,
+                chunk.map { e ->
+                    if (e.isEmpty()) KeySpec("", weight = 1f, action = {})
+                    else KeySpec(e, weight = 1f, action = { commitEmoji(e) })
+                },
+                1f,
+                20f * scale
+            )
+            idx += 8
+        }
+        buildRow(
+            area,
+            listOf(
+                KeySpec("ABC", weight = 1.3f, special = true, action = { page = "letters"; renderKeys() }),
+                KeySpec(" ", output = " ", weight = 3f, role = "space"),
+                KeySpec("⌫", weight = 1.3f, special = true, role = "back"),
+                KeySpec(enterLabel, weight = 1.3f, special = true, action = { doEnter() })
+            ),
+            1.05f,
+            12.5f * scale
+        )
+    }
+
+    private fun commitEmoji(e: String) {
+        val ic = currentInputConnection ?: return
+        ic.commitText(e, 1)
+        scheduleRefreshSuggestions(120)
+    }
+
+    private fun renderPunct(area: LinearLayout, scale: Float, letterSp: Float, specialSp: Float) {
+        val rows = listOf(
+            listOf("؟", "!", "،", "؛", ":", "-"),
+            listOf("\"", "'", "…", "(", ")", "/"),
+            listOf("٫", "٬", "°", "=", "+", "*")
+        )
+        val sp = 18f * scale
+        for (r in rows) {
+            buildRow(area, r.map { s -> KeySpec(s, weight = 1f, action = { commitPunctThenBack(s) }) }, 1f, sp)
+        }
+        buildRow(
+            area,
+            listOf(KeySpec("↩ رجوع للحروف", weight = 1f, special = true, action = { page = "letters"; renderKeys() })),
+            1f,
+            specialSp
+        )
+    }
+
+    private fun commitPunctThenBack(s: String) {
+        val ic = currentInputConnection ?: return
+        ic.commitText(s, 1)
+        page = "letters"
+        learnFromField()
+        renderKeys()
+        scheduleRefreshSuggestions(80)
+    }
+
+    private fun renderMenu(area: LinearLayout, scale: Float) {
+        val sp = 13.5f * scale
+        buildRow(
+            area,
+            listOf(
+                KeySpec("⚙ إعدادات كيبورد دفتري", weight = 1f, special = true, action = { page = "settings"; renderKeys() }),
                 KeySpec("📋 حافظة النصوص", weight = 1f, special = true, action = { openClipboardScreen() })
             ),
             1f, sp
@@ -1047,7 +1616,7 @@ class DaftariKeyboardService : InputMethodService() {
             area,
             listOf(
                 KeySpec("⌨ الرموز", weight = 1f, special = true, action = { page = "symbols"; renderKeys() }),
-                KeySpec("🌐 اختيار كيبورد", weight = 1f, special = true, action = { openPicker() })
+                KeySpec("🌐 اختيار الكيبورد", weight = 1f, special = true, action = { openPicker() })
             ),
             1f, sp
         )
@@ -1055,7 +1624,7 @@ class DaftariKeyboardService : InputMethodService() {
             area,
             listOf(
                 KeySpec("🎤 كتابة بالصوت", weight = 1f, special = true, action = { toggleVoice() }),
-                KeySpec("✖ مسح الكل", weight = 1f, special = true, action = { clearAll() })
+                KeySpec("🗑 مسح الكل", weight = 1f, special = true, action = { clearAll() })
             ),
             1f, sp
         )
@@ -1070,10 +1639,96 @@ class DaftariKeyboardService : InputMethodService() {
         buildRow(
             area,
             listOf(
-                KeySpec("↩ رجوع للحروف", weight = 1f, special = true, action = { page = "letters"; renderKeys() })
+                KeySpec("▲ أعلى", weight = 1f, special = true, action = { moveCursorVertical(-1) }),
+                KeySpec("▼ أسفل", weight = 1f, special = true, action = { moveCursorVertical(1) })
+            ),
+            1f, sp
+        )
+        buildRow(
+            area,
+            listOf(
+                KeySpec("↩ رجوع للحروف", weight = 1f, special = true, action = { page = "letters"; renderKeys() }),
+                KeySpec("⚙ إعدادات دفتري", weight = 1f, special = true, action = { openDaftariSettings() })
             ),
             0.9f, sp
         )
+    }
+
+    private fun renderSettings(area: LinearLayout, scale: Float) {
+        val scroll = android.widget.ScrollView(this)
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        scroll.addView(col)
+        fun row(label: String, action: () -> Unit) {
+            val tv = makeKeyView(label, false, 13f * scale)
+            tv.contentDescription = label
+            tv.setOnClickListener { action() }
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(38f * scale))
+            val m = px(1.5f)
+            lp.setMargins(m, m, m, m)
+            col.addView(tv, lp)
+        }
+        fun toggleRow(label: String, on: Boolean, setter: (Boolean) -> Unit) {
+            row(label + ": " + if (on) "مفعّل ✓" else "مقفول") {
+                setter(!on)
+                renderKeys()
+            }
+        }
+        row("↩ رجوع للحروف") { page = "letters"; renderKeys() }
+        row(
+            "حجم الكيبورد: " + when (KbPrefs.height(this)) {
+                "small" -> "صغير"
+                "large" -> "كبير"
+                else -> "متوسط"
+            }
+        ) {
+            val next = when (KbPrefs.height(this)) {
+                "small" -> "med"
+                "med" -> "large"
+                else -> "small"
+            }
+            KbPrefs.setHeight(this, next)
+            rebuildKeeping("settings")
+        }
+        toggleRow("شريط الاقتراحات", KbPrefs.suggestOn(this)) {
+            KbPrefs.setSuggestOn(this, it)
+            rebuildKeeping("settings")
+        }
+        toggleRow("الوضع السابق (٣ صفوف حروف)", KbPrefs.oldLayout(this)) {
+            KbPrefs.setOldLayout(this, it)
+            rebuildKeeping("settings")
+        }
+        toggleRow("شريط آخر المنسوخات", KbPrefs.clipStrip(this)) {
+            KbPrefs.setClipStrip(this, it)
+            rebuildKeeping("settings")
+        }
+        toggleRow("صوت الأزرار", KbPrefs.sound(this)) { KbPrefs.setSound(this, it) }
+        toggleRow("اهتزاز الأزرار", KbPrefs.haptic(this)) { KbPrefs.setHaptic(this, it) }
+        toggleRow("تصحيح الإملاء", KbPrefs.autoCorrect(this)) { KbPrefs.setAutoCorrect(this, it) }
+        toggleRow("حرف كبير أول الجملة", KbPrefs.autoCap(this)) { KbPrefs.setAutoCap(this, it) }
+        toggleRow("مسافة تلقائية بعد النقطة", KbPrefs.autoSpace(this)) { KbPrefs.setAutoSpace(this, it) }
+        for (inf in KbModel.ALL) {
+            val ready = KbModel.isReady(this, inf.code)
+            row("موديل صوت ${inf.title}: " + if (ready) "محمّل ✓ (اضغط للحذف)" else "تنزيل (${inf.mb} ميجا)") {
+                if (ready) {
+                    KbModel.delete(this, inf.code)
+                    ToastCompat.show(this, "اتمسح موديل ${inf.title}")
+                } else {
+                    KbModel.startDownload(this, inf.code)
+                    ToastCompat.show(this, "بيحمّل موديل ${inf.title} — كمّل عادي")
+                }
+                renderKeys()
+            }
+        }
+        row("🧹 مسح تعلّم الاقتراحات") {
+            KbLearn.clearAll(this)
+            sugCache.clear()
+            ToastCompat.show(this, "اتمسح تعلّم الاقتراحات ✓")
+        }
+        row("⚙ إعدادات دفتري الكاملة") { openDaftariSettings() }
+        area.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
     }
 
     // ------------------------------------------------ الكتابة
@@ -1085,15 +1740,35 @@ class DaftariKeyboardService : InputMethodService() {
     private fun commitKey(text: String) {
         val ic = currentInputConnection ?: return
         ic.commitText(text, 1)
+        if (!isWordChar(text)) learnFromField()
         if (shift && lang != "ar") {
             shift = false
             renderKeys()
+        } else if (text.length == 1 && text[0].isLetter() && lang != "ar" &&
+            KbPrefs.autoCap(this) && autoUpper() != displayingUpper
+        ) {
+            renderKeys()
         }
-        if (!isWordChar(text)) {
-            // مسافة أو ترقيم أو إدخال: الكلمة اللي قبلها اكتملت — علّمها
-            learnFromField()
-        }
-        refreshSuggestions()
+        scheduleRefreshSuggestions(if (isWordChar(text)) 110 else 60)
+    }
+
+    private fun autoUpper(): Boolean {
+        if (lang == "ar") return false
+        if (!KbPrefs.autoCap(this)) return false
+        return atSentenceStart()
+    }
+
+    private fun atSentenceStart(): Boolean {
+        val ic = currentInputConnection ?: return true
+        val et = runCatching { ic.getExtractedText(ExtractedTextRequest(), 0) }.getOrNull() ?: return true
+        val t = et.text?.toString() ?: return true
+        val sel = et.selectionStart.coerceIn(0, t.length)
+        if (sel == 0) return true
+        val before = t.substring(0, sel)
+        if (before.isEmpty() || before.endsWith("\n")) return true
+        val trimmed = before.trimEnd()
+        if (trimmed.isEmpty()) return true
+        return trimmed.endsWith(".") || trimmed.endsWith("!") || trimmed.endsWith("?")
     }
 
     private fun toggleShift() {
@@ -1106,7 +1781,47 @@ class DaftariKeyboardService : InputMethodService() {
         val et = runCatching { ic.getExtractedText(ExtractedTextRequest(), 0) }.getOrNull()
         if (et != null && et.selectionEnd > et.selectionStart) ic.commitText("", 1)
         else ic.deleteSurroundingText(1, 0)
-        refreshSuggestions()
+        scheduleRefreshSuggestions(100)
+    }
+
+    private fun deleteLastWord() {
+        val ic = currentInputConnection ?: return
+        val before = textBeforeCursor(ic)
+        if (before.isEmpty()) return
+        var end = before.length
+        while (end > 0 && before[end - 1].isWhitespace()) end--
+        if (end == 0) {
+            ic.deleteSurroundingText(before.length, 0)
+            scheduleRefreshSuggestions(100)
+            return
+        }
+        var start = end
+        while (start > 0 && !before[start - 1].isWhitespace()) start--
+        val n = before.length - start
+        if (n > 0) ic.deleteSurroundingText(n, 0)
+        scheduleRefreshSuggestions(100)
+    }
+
+    private fun doubleTapSpace() {
+        val ic = currentInputConnection ?: return
+        val before = textBeforeCursor(ic)
+        if (before.endsWith(" ")) ic.deleteSurroundingText(1, 0)
+        ic.commitText(". ", 1)
+        learnFromField()
+        if (lang != "ar" && KbPrefs.autoCap(this) && autoUpper() != displayingUpper) renderKeys()
+        scheduleRefreshSuggestions(100)
+    }
+
+    private fun commitPeriod() {
+        val ic = currentInputConnection ?: return
+        ic.commitText(".", 1)
+        if (KbPrefs.autoSpace(this)) ic.commitText(" ", 1)
+        learnFromField()
+        if (lang != "ar" && KbPrefs.autoCap(this)) {
+            val up = autoUpper()
+            if (up != displayingUpper) renderKeys()
+        }
+        scheduleRefreshSuggestions(100)
     }
 
     private fun doEnter() {
@@ -1118,7 +1833,7 @@ class DaftariKeyboardService : InputMethodService() {
             sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
         }
         learnFromField()
-        refreshSuggestions()
+        scheduleRefreshSuggestions(100)
     }
 
     private fun cycleLang() {
@@ -1130,6 +1845,7 @@ class DaftariKeyboardService : InputMethodService() {
         KbPrefs.setLang(this, lang)
         shift = false
         renderKeys()
+        scheduleRefreshSuggestions(60)
         ToastCompat.show(
             this,
             when (lang) {
@@ -1138,6 +1854,48 @@ class DaftariKeyboardService : InputMethodService() {
                 else -> "Français"
             }
         )
+    }
+
+    private fun moveCursor(delta: Int) {
+        val ic = currentInputConnection ?: return
+        val et = runCatching { ic.getExtractedText(ExtractedTextRequest(), 0) }.getOrNull() ?: return
+        val t = et.text ?: return
+        val pos = et.selectionStart.coerceIn(0, t.length)
+        val np = (pos + delta).coerceIn(0, t.length)
+        runCatching { ic.setSelection(np, np) }
+        scheduleRefreshSuggestions(140)
+    }
+
+    private fun moveCursorVertical(dir: Int) {
+        val ic = currentInputConnection ?: return
+        val et = runCatching { ic.getExtractedText(ExtractedTextRequest(), 0) }.getOrNull() ?: return
+        val t = et.text ?: return
+        val pos = et.selectionStart.coerceIn(0, t.length)
+        var lineStart = pos
+        while (lineStart > 0 && t[lineStart - 1] != '\n') lineStart--
+        val col = pos - lineStart
+        val np = if (dir < 0) {
+            if (lineStart == 0) 0 else {
+                val prevEnd = lineStart - 1
+                var prevStart = prevEnd
+                while (prevStart > 0 && t[prevStart - 1] != '\n') prevStart--
+                val prevLen = prevEnd - prevStart
+                prevStart + col.coerceAtMost(prevLen)
+            }
+        } else {
+            var lineEnd = pos
+            while (lineEnd < t.length && t[lineEnd] != '\n') lineEnd++
+            if (lineEnd >= t.length) t.length else {
+                val nextStart = lineEnd + 1
+                if (nextStart >= t.length) t.length else {
+                    var nextEnd = nextStart
+                    while (nextEnd < t.length && t[nextEnd] != '\n') nextEnd++
+                    nextStart + col.coerceAtMost(nextEnd - nextStart)
+                }
+            }
+        }
+        runCatching { ic.setSelection(np, np) }
+        scheduleRefreshSuggestions(140)
     }
 
     // ------------------------------------------------ أدوات شريط الأدوات
@@ -1180,7 +1938,7 @@ class DaftariKeyboardService : InputMethodService() {
         }
         ic.commitText(text, 1)
         learnFromField()
-        refreshSuggestions()
+        scheduleRefreshSuggestions(100)
     }
 
     private fun clearAll() {
@@ -1198,7 +1956,7 @@ class DaftariKeyboardService : InputMethodService() {
             runCatching { ic.performContextMenuAction(android.R.id.selectAll) }
             ic.commitText("", 1)
         }
-        refreshSuggestions()
+        scheduleRefreshSuggestions(100)
     }
 
     private fun openClipboardScreen() {
@@ -1242,17 +2000,28 @@ class DaftariKeyboardService : InputMethodService() {
         val selfCopy = sp.getString("clip_self_copy", "") ?: ""
         val selfAt = sp.getLong("clip_self_copy_at", 0L)
         val now = System.currentTimeMillis()
-        // نسخة من جوه دفتري نفسها (بعلامة clip_self_copy) ما تتسجّلش تاني
         if (text == selfCopy && now - selfAt in 0L..5000L) return
         if (sp.getString("kb_last_clip", "") == text) return
         sp.edit().putString("kb_last_clip", text).apply()
         val app = applicationContext
         Thread {
             runCatching { ClipStore.addChecked(app, text) }
+            handler.post { refreshClipChips() }
         }.start()
     }
 
     // ------------------------------------------------ الكتابة بالصوت
+    private fun isOnline(): Boolean {
+        return try {
+            val cmn = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val n = cmn.activeNetwork ?: return false
+            val caps = cmn.getNetworkCapabilities(n) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (e: Exception) {
+            true
+        }
+    }
+
     private fun toggleVoice() {
         if (voiceActive) {
             stopVoice()
@@ -1264,7 +2033,19 @@ class DaftariKeyboardService : InputMethodService() {
             ToastCompat.show(this, "اسمح بالمايك من إعدادات دفتري ← كيبورد دفتري", true)
             return
         }
-        if (KbModel.isReady(this, lang)) startVosk(lang) else startSystemSpeech(lang)
+        val sp = getSharedPreferences("daftari_settings", Context.MODE_PRIVATE)
+        if (!sp.getBoolean("kb_voice_seen", false)) {
+            sp.edit().putBoolean("kb_voice_seen", true).apply()
+            ToastCompat.show(this, "أول تشغيل للكتابة بالصوت بيجهّز خدمة الصوت — بعد كده تبدأ على طول")
+        }
+        // ٥٫٤٦: نت موجود → التعرف الأونلاين (جوجل) دايماً؛ الأوفلاين (Vosk/بدون نت) بس لما النت مقطوع
+        if (isOnline()) {
+            startSystemSpeech(lang, preferOffline = false)
+        } else if (KbModel.isReady(this, lang)) {
+            startVosk(lang)
+        } else {
+            startSystemSpeech(lang, preferOffline = true)
+        }
     }
 
     private fun stopVoice() {
@@ -1320,7 +2101,7 @@ class DaftariKeyboardService : InputMethodService() {
             voiceLastPartial = ""
             if (clean.isNotEmpty()) {
                 learnFromField()
-                refreshSuggestions()
+                scheduleRefreshSuggestions(80)
             }
         }
     }
@@ -1345,7 +2126,7 @@ class DaftariKeyboardService : InputMethodService() {
                 val minBuf = AudioRecord.getMinBufferSize(
                     16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
                 )
-                val bufSize = if (minBuf > 0) maxOf(minBuf * 2, 8192) else 8192
+                val bufSize = if (minBuf > 0) maxOf(minBuf * 2, 4096) else 4096
                 val record = AudioRecord(
                     MediaRecorder.AudioSource.VOICE_RECOGNITION,
                     16000,
@@ -1359,7 +2140,7 @@ class DaftariKeyboardService : InputMethodService() {
                 } else {
                     voiceRecord = record
                     record.startRecording()
-                    val buf = ByteArray(4096)
+                    val buf = ByteArray(2048)
                     while (!voiceStop) {
                         val n = record.read(buf, 0, buf.size)
                         if (n > 0) {
@@ -1404,7 +2185,7 @@ class DaftariKeyboardService : InputMethodService() {
         t.start()
     }
 
-    private fun startSystemSpeech(code: String) {
+    private fun startSystemSpeech(code: String, preferOffline: Boolean) {
         stopVoiceInternal()
         val available = runCatching { SpeechRecognizer.isRecognitionAvailable(this) }.getOrDefault(false)
         if (!available) {
@@ -1440,6 +2221,13 @@ class DaftariKeyboardService : InputMethodService() {
                         updateVoiceButton()
                     }
                     runCatching { sr.destroy() }
+                    if (!preferOffline && (error == SpeechRecognizer.ERROR_NETWORK ||
+                            error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
+                            error == SpeechRecognizer.ERROR_SERVER) && KbModel.isReady(this@DaftariKeyboardService, lang)
+                    ) {
+                        startVosk(lang)
+                        return@post
+                    }
                     val msg = when (error) {
                         SpeechRecognizer.ERROR_NO_MATCH,
                         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "ما سمعتش كلام واضح"
@@ -1481,9 +2269,12 @@ class DaftariKeyboardService : InputMethodService() {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, tag)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            // أوفلاين الأول لو متاح على الجهاز، وبيرجع أونلاين لو مفيش أوفلاين
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+            // ٥٫٤٦: تقصير مهل الانتظار عشان الكلام يظهر أسرع (Partial results)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 650L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 400L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 700L)
         }
         val started = runCatching { sr.startListening(intent) }.isSuccess
         if (!started) {
@@ -1498,6 +2289,49 @@ class DaftariKeyboardService : InputMethodService() {
             listOf("£", "€", "$", "¥", "^", "°", "=", "{", "}", "\\"),
             listOf("%", "©", "№", "[", "]", "<", ">", "§", "∞", "*"),
             listOf("(", ")", "_", "-", "+", ":", ";", "\"", "'", "!")
+        )
+
+        private val DIGIT_LONG_AR: Map<String, String> = mapOf(
+            "١" to "!", "٢" to "@", "٣" to "#", "٤" to "$", "٥" to "%",
+            "٦" to "^", "٧" to "&", "٨" to "*", "٩" to "(", "٠" to ")"
+        )
+        private val DIGIT_LONG_EN: Map<String, String> = mapOf(
+            "1" to "!", "2" to "@", "3" to "#", "4" to "$", "5" to "%",
+            "6" to "^", "7" to "&", "8" to "*", "9" to "(", "0" to ")"
+        )
+
+        private val EMOJI_CATS: List<Pair<String, List<String>>> = listOf(
+            "😀" to listOf(
+                "😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣",
+                "😊", "😇", "🙂", "🙃", "😉", "😌", "😍", "🥰",
+                "😘", "😗", "😙", "😚", "😋", "😛", "😝", "😜",
+                "🤪", "🤨", "🧐", "🤓", "😎", "🥳", "😏", "😒",
+                "😞", "😔", "😟", "😕", "🙁", "☹️", "😣", "😖"
+            ),
+            "❤️" to listOf(
+                "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍",
+                "🤎", "💔", "❣️", "💕", "💞", "💓", "💗", "💖",
+                "💘", "💝", "💟", "♥️", "💋", "💌", "💐", "🌹",
+                "🌷", "🌸", "🌺", "🌻", "🌼", "🌙", "⭐", "✨"
+            ),
+            "✋" to listOf(
+                "👍", "👎", "👌", "🤌", "🤏", "✌️", "🤞", "🤟",
+                "🤘", "🤙", "👈", "👉", "👆", "👇", "☝️", "✋",
+                "🤚", "🖐️", "🖖", "👋", "🤝", "🙏", "💪", "🦾",
+                "👏", "🙌", "👐", "🤲", "💅", "👊", "✊", "🤛"
+            ),
+            "🚩" to listOf(
+                "🇪🇬", "🇸🇦", "🇦🇪", "🇫🇷", "🇬🇧", "🇺🇸", "🇨🇲", "🇲🇦",
+                "🇩🇿", "🇹🇳", "🇱🇾", "🇸🇩", "🇶🇦", "🇰🇼", "🇯🇴", "🇱🇧",
+                "🇮🇶", "🇸🇾", "🇾🇪", "🇴🇲", "🇧🇭", "🇵🇸", "🇹🇷", "🇩🇪",
+                "🇮🇹", "🇪🇸", "🇨🇦", "🇧🇷", "🇮🇳", "🇨🇳", "🇯🇵", "🇰🇷"
+            ),
+            "⚽" to listOf(
+                "⚽", "🏀", "🎾", "🏈", "⚾", "🥊", "🎮", "🎧",
+                "🎵", "🎶", "📱", "💻", "⌚", "📷", "🎁", "🎉",
+                "🎊", "🔥", "⭐", "✨", "☀️", "🌙", "☁️", "🌧️",
+                "❄️", "🌈", "🍎", "🍌", "🍓", "🍕", "☕", "🍵"
+            )
         )
     }
 }
