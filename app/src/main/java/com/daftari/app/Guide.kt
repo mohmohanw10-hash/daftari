@@ -752,7 +752,7 @@ fun GuideScreen(onClose: () -> Unit) {
             }
             Spacer(Modifier.height(10.dp))
             Text(
-                "الإصدار ٥٫٤٦ • " + Tools.date(System.currentTimeMillis()),
+                "الإصدار ٥٫٤٦٫١ • " + Tools.date(System.currentTimeMillis()),
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(bottom = 30.dp)
             )

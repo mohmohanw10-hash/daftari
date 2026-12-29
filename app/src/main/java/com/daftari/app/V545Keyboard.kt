@@ -128,6 +128,24 @@ object KbPrefs {
         sp(ctx).edit().putBoolean("kb_haptic", v).apply()
     }
 
+    /** ٥٫٤٦٫١: الوضع المستمر للكتابة بالصوت — المايك يفضل شغال لحد ما تدوس 🎤 تاني (افتراضيًا مفعّل). */
+    fun continuous(ctx: Context): Boolean = sp(ctx).getBoolean("kb_voice_cont", true)
+
+    fun setContinuous(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("kb_voice_cont", v).apply()
+    }
+
+    /** ٥٫٤٦٫١: مهلة السكوت قبل تثبيت الجملة — ٥ / ١٠ / ١٥ ثانية (افتراضيًا ١٠). */
+    fun silenceSec(ctx: Context): Int {
+        val v = sp(ctx).getInt("kb_voice_silence", 10)
+        return if (v == 5 || v == 10 || v == 15) v else 10
+    }
+
+    fun setSilenceSec(ctx: Context, v: Int) {
+        val m = if (v == 5 || v == 10 || v == 15) v else 10
+        sp(ctx).edit().putInt("kb_voice_silence", m).apply()
+    }
+
     /** ٥٫٤٦: تصحيح الإملاء — افتراضيًا مفعّل. */
     fun autoCorrect(ctx: Context): Boolean = sp(ctx).getBoolean("kb_autocorrect", true)
 
@@ -193,6 +211,75 @@ object KbPrefs {
             if (ok) return
         }
         openImeSettings(ctx)
+    }
+}
+
+/**
+ * ٥٫٤٦٫١: طلب إذن المايك للكتابة بالصوت من جوه الكيبورد.
+ * خدمة الكيبورد (Service) ما بتقدرش تطلب أذونات وقت التشغيل، فبنفتح شاشة شفافة صغيرة
+ * هي اللي تطلب الإذن، ولما المستخدم يوافق نرجّع النتيجة للكيبورد ونكمّل الاستماع على طول.
+ */
+object KbVoicePerm {
+    @Volatile var onResult: ((Boolean) -> Unit)? = null
+
+    fun ask(ctx: Context) {
+        val app = ctx.applicationContext
+        runCatching {
+            val i = Intent(app, KbVoicePermActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_NO_ANIMATION or
+                        Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                )
+            }
+            app.startActivity(i)
+        }.onFailure {
+            val cb = onResult
+            onResult = null
+            cb?.invoke(false)
+        }
+    }
+}
+
+/** ٥٫٤٦٫١: شاشة شفافة لطلب إذن RECORD_AUDIO وترجّع النتيجة للكيبورد. */
+class KbVoicePermActivity : Activity() {
+
+    private var asked = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            finishWith(true)
+            return
+        }
+        if (!asked) {
+            asked = true
+            val ok = runCatching {
+                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 5461)
+            }.isSuccess
+            if (!ok) finishWith(false)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != 5461) return
+        val granted = grantResults.isNotEmpty() &&
+            grantResults[0] == PackageManager.PERMISSION_GRANTED
+        finishWith(granted)
+    }
+
+    private fun finishWith(granted: Boolean) {
+        val cb = KbVoicePerm.onResult
+        KbVoicePerm.onResult = null
+        runCatching { cb?.invoke(granted) }
+        runCatching { finish() }
     }
 }
 
@@ -566,7 +653,31 @@ object KbLearn {
             "أحبك", "حبيبي", "بخير", "كويس", "زين", "حلو", "جميل", "كبير", "صغير",
             "جديد", "قديم", "سريع", "بطيء", "قريب", "بعيد", "فوق", "تحت", "أمام",
             "خلف", "يمين", "شمال", "هنا", "هناك", "سمحت", "آسف", "عفوا", "عفواً",
-            "السلام", "عليكم", "ورحمة", "وبركاته", "إنشاء", "الله", "سبحانه", "تعالى"
+            "السلام", "ورحمة", "وبركاته", "إنشاء", "سبحانه", "تعالى",
+            "الآن", "بعدين", "قوي", "أوي", "خالص", "كمان", "تاني", "أول", "آخر",
+            "الكلام", "كلام", "الكلمة", "كلمة", "جملة", "شوية", "شكل", "نفس", "زي",
+            "مثل", "بدون", "بدل", "عشان", "علشان", "لأن", "لكن", "بس", "ولا", "أو",
+            "ثم", "كذلك", "أيضا", "أيضًا", "فقط", "كل", "جميع", "نوع", "حاجة", "شيء",
+            "حاجات", "أشياء", "الناس", "ناس", "راجل", "ست", "ولد", "بنت", "أطفال",
+            "أهل", "عيلة", "صاحب", "صاحبي", "صديق", "جار", "مدير", "العمل", "البيت",
+            "الطريق", "الشارع", "المدينة", "البلد", "السوق", "المحل", "الدكان", "المكتب",
+            "الشركة", "المدرسة", "الجامعة", "المستشفى", "الدكتور", "الدوا", "الأكل",
+            "المايه", "المية", "الشاي", "القهوة", "الخبز", "اللحمة", "الفاكهة", "الخضار",
+            "الصلاة", "الفجر", "الظهر", "العصر", "المغرب", "العشاء", "الجمعة", "رمضان",
+            "العيد", "السفر", "الطيارة", "الفندق", "الحقيبة", "التذكرة", "الجواز",
+            "البنك", "الكارت", "الحساب", "المصاري", "الدينار", "الدولار", "اليورو",
+            "تمام", "أكيد", "بالتأكيد", "طبعا", "طبعاً", "ماشي", "حاضر", "موافق",
+            "أسف", "معليش", "معلش", "سامحني", "فرحان", "زعلان", "تعبان", "مريض",
+            "بخير", "كويس", "وحش", "صعب", "سهل", "مهم", "عاجل", "ضروري", "متأخر",
+            "بدري", "الصبح", "بالليل", "النهار", "النهاردة", "امبارح", "الأسبوع",
+            "الشهر", "السنة", "الساعة", "دقيقة", "ثواني", "ساعة", "يومين", "تلاتة",
+            "أربعة", "خمسة", "ستة", "سبعة", "تمانية", "تسعة", "عشرة", "مية", "ألف",
+            "واحد", "اتنين", "تلات", "أربع", "خمس", "ست", "سبع", "تمان", "تسع", "عشر",
+            "ابعت", "ابعث", "جهز", "جهّز", "خلاص", "خلص", "خلصت", "ابدأ", "بداية",
+            "نهاية", "ارجع", "رجع", "تعال", "روح", "استنى", "استني", "انتظر", "شوف",
+            "شفت", "سمعت", "اعمل", "عملت", "قول", "قلت", "اكتب", "كتبت", "اقرأ", "قرأت",
+            "افتح", "فتحت", "اقفل", "قفلت", "سجل", "سجلت", "صور", "صورت", "كلم",
+            "كلمت", "اتصل", "اتصلت", "رد", "رديت", "ابعتلي", "قولي", "عرفني", "خبرني"
         ),
         "en" to listOf(
             "the", "be", "to", "of", "and", "a", "in", "that", "have", "i", "it",
@@ -582,7 +693,41 @@ object KbLearn {
             "give", "day", "most", "us", "ok", "okay", "thanks", "thank", "please",
             "yes", "hi", "hello", "sorry", "welcome", "sure", "great", "fine", "love",
             "today", "tomorrow", "yesterday", "money", "phone", "number", "message",
-            "home", "price", "total", "hello", "morning", "night", "goodbye"
+            "home", "price", "total", "morning", "night", "goodbye",
+            "are", "is", "was", "were", "been", "being", "am", "has", "had", "did",
+            "does", "doing", "done", "said", "says", "goes", "going", "went", "gone",
+            "come", "coming", "came", "see", "saw", "seen", "looking", "need", "needs",
+            "needed", "want", "wants", "wanted", "like", "liked", "know", "knew", "known",
+            "think", "thought", "tell", "told", "ask", "asked", "answer", "call", "called",
+            "send", "sent", "read", "write", "wrote", "written", "open", "close", "closed",
+            "start", "stop", "wait", "check", "checked", "try", "tried", "help", "helped",
+            "find", "found", "buy", "bought", "pay", "paid", "sell", "sold", "order",
+            "price", "cost", "cash", "card", "bank", "account", "receipt", "invoice",
+            "customer", "client", "shop", "store", "market", "office", "company", "meeting",
+            "call", "email", "text", "photo", "picture", "video", "voice", "audio", "record",
+            "file", "document", "note", "notes", "app", "phone", "computer", "laptop",
+            "email", "address", "name", "date", "week", "month", "hour", "minute",
+            "morning", "afternoon", "evening", "night", "today", "tonight", "tomorrow",
+            "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+            "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+            "hundred", "thousand", "million", "first", "second", "third", "last", "next",
+            "next", "other", "another", "same", "different", "big", "small", "long", "short",
+            "early", "late", "fast", "slow", "easy", "hard", "important", "urgent",
+            "right", "left", "here", "there", "where", "why", "who", "what", "when", "which",
+            "how", "much", "many", "more", "less", "enough", "ready", "done", "finished",
+            "started", "working", "busy", "free", "available", "maybe", "perhaps", "sure",
+            "really", "very", "too", "also", "still", "already", "again", "later", "soon",
+            "please", "welcome", "congratulations", "happy", "sad", "tired", "sick", "fine",
+            "family", "friend", "friends", "wife", "husband", "son", "daughter", "children",
+            "brother", "sister", "mother", "father", "boss", "manager", "driver", "doctor",
+            "food", "water", "tea", "coffee", "bread", "lunch", "dinner", "breakfast",
+            "hour", "days", "weeks", "months", "years", "morning", "night", "time", "money",
+            "thanks", "sorry", "okay", "alright", "perfect", "great", "nice", "beautiful",
+            "let", "lets", "let's", "going", "gonna", "wanna", "gotta", "got", "put",
+            "keep", "leave", "bring", "take", "taken", "taking", "say", "said", "talk",
+            "talked", "speak", "meet", "met", "visit", "invite", "confirm", "cancel",
+            "change", "changed", "update", "updated", "fix", "fixed", "build", "built",
+            "test", "tested", "try", "again", "done", "finish", "complete", "completed"
         ),
         "fr" to listOf(
             "le", "la", "les", "de", "des", "du", "un", "une", "et", "à", "il", "elle",
@@ -592,7 +737,167 @@ object KbLearn {
             "par", "plus", "moins", "bien", "très", "oui", "non", "merci", "bonjour",
             "salut", "bonsoir", "pardon", "d'accord", "demain", "aujourd'hui", "hier",
             "temps", "argent", "maison", "travail", "prix", "total", "message",
-            "téléphone", "beaucoup", "comment", "ça", "va", "bonne", "nuit", "journée"
+            "téléphone", "beaucoup", "comment", "ça", "va", "bonne", "nuit", "journée",
+            "suis", "es", "sommes", "êtes", "ai", "avons", "avez", "ont", "avoir",
+            "être", "faire", "fait", "vais", "aller", "veux", "vouloir", "peux", "pouvoir",
+            "dois", "devoir", "sais", "savoir", "pense", "penser", "parle", "parler",
+            "vois", "voir", "regarde", "regarder", "prends", "prendre", "donne", "donner",
+            "envoie", "envoyer", "reçois", "recevoir", "lis", "lire", "écris", "écrire",
+            "ouvre", "ouvrir", "ferme", "fermer", "commence", "commencer", "arrête", "arrêter",
+            "attends", "attendre", "cherche", "chercher", "trouve", "trouver", "achète",
+            "acheter", "vends", "vendre", "paie", "payer", "coûte", "commande", "commander",
+            "client", "clients", "magasin", "boutique", "marché", "bureau", "entreprise",
+            "réunion", "appel", "appeler", "email", "photo", "image", "vidéo", "audio",
+            "fichier", "document", "note", "application", "ordinateur", "téléphone",
+            "adresse", "nom", "date", "semaine", "mois", "heure", "minute", "matin",
+            "après-midi", "soir", "nuit", "aujourd'hui", "demain", "hier", "lundi", "mardi",
+            "mercredi", "jeudi", "vendredi", "samedi", "dimanche", "un", "deux", "trois",
+            "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "cent", "mille",
+            "premier", "dernier", "prochain", "autre", "même", "différent", "grand", "petit",
+            "long", "court", "tôt", "tard", "rapide", "lent", "facile", "difficile",
+            "important", "urgent", "prêt", "fini", "terminé", "commencé", "travail",
+            "occupé", "libre", "disponible", "peut-être", "vraiment", "très", "trop",
+            "aussi", "encore", "déjà", "plus tard", "bientôt", "s'il vous plaît", "bienvenue",
+            "félicitations", "content", "heureux", "triste", "fatigué", "malade", "bien",
+            "famille", "ami", "amis", "femme", "mari", "fils", "fille", "enfants", "frère",
+            "sœur", "mère", "père", "patron", "directeur", "chauffeur", "médecin", "nourriture",
+            "eau", "thé", "café", "pain", "déjeuner", "dîner", "petit-déjeuner", "semaines",
+            "mois", "années", "merci", "désolé", "pardon", "parfait", "super", "joli", "beau",
+            "belle", "on", "y", "va", "allons", "allez", "vont", "comment", "pourquoi",
+            "quand", "où", "qui", "quoi", "combien", "quel", "quelle", "chaque", "tout",
+            "tous", "toute", "toutes", "rien", "personne", "quelque", "chose", "beaucoup",
+            "peu", "assez", "beaucoup", "vite", "maintenant", "aujourd'hui", "demain"
+        )
+    )
+
+    /** ٥٫٤٦٫١: كلمات تالية شائعة مزروعة لكل لغة — تكمّل تعلم المستخدم وتساعد في بداية الاقتراح. */
+    private val SEED_NEXT: Map<String, Map<String, List<String>>> = mapOf(
+        "ar" to mapOf(
+            "في" to listOf("البيت", "الشغل", "المحل", "السوق", "الطريق", "القاهرة", "الكاميرون", "الصباح", "المساء", "اليوم", "وقت", "نفس"),
+            "على" to listOf("طول", "الطريق", "الحساب", "الأقل", "البيت", "الشغل", "فكرة", "وشك", "شان", "الحد"),
+            "من" to listOf("فضلك", "غير", "هنا", "هناك", "البيت", "الشغل", "اليوم", "بكرة", "الصبح", "الليل", "شان", "ده"),
+            "إلى" to listOf("البيت", "الشغل", "المحل", "المدرسة", "هناك", "هنا", "القاهرة"),
+            "الله" to listOf("الرحمن", "الرحيم", "أكبر", "يعطيك", "يبسط", "يوفقك", "يرحمك", "سبحانه", "تعالى"),
+            "إن" to listOf("شاء", "الله", "كان", "كنت", "هو", "دي"),
+            "ما" to listOf("شاء", "في", "هو", "عندي", "أعرف", "بقاش", "فيهوش", "كان"),
+            "لا" to listOf("إله", "تقلق", "تنسى", "مشكلة", "بأس", "حول", "قوة"),
+            "أنا" to listOf("عايز", "محتاج", "رايح", "جاي", "موافق", "مش", "هكون", "بعمل", "حبيبي"),
+            "هو" to listOf("اللي", "ده", "كده", "في", "مش", "أحسن", "قال"),
+            "هي" to listOf("دي", "اللي", "كده", "في", "مش", "كانت"),
+            "كل" to listOf("حاجة", "يوم", "واحد", "شوية", "سنة", "شهر", "أسبوع", "الناس", "حاجة", "شكل"),
+            "عندي" to listOf("شغل", "حاجة", "كلام", "سؤال", "مشكلة", "موعد", "اجتماع", "فكرة"),
+            "عايز" to listOf("أقول", "أعرف", "أروح", "أطلب", "أسأل", "أشوف", "أبعت", "أشتري", "أكلم", "حاجة"),
+            "ممكن" to listOf("أطلع", "أروح", "أكلم", "أبعت", "أشوف", "نتكلم", "أساعدك", "نتقابل"),
+            "شكرا" to listOf("جدا", "جزيلا", "على", "يا", "ربي", "لك"),
+            "بعد" to listOf("كده", "إذن", "الظهر", "العصر", "المغرب", "العشاء", "الصلاة", "شوية", "ما"),
+            "قبل" to listOf("كده", "الظهر", "الظهر", "المغرب", "العشاء", "ما", "شوية", "الموعد"),
+            "السلام" to listOf("عليكم", "عليك", "ورحمة"),
+            "عليكم" to listOf("السلام", "ورحمة"),
+            "صباح" to listOf("الخير", "النور", "الفل"),
+            "مساء" to listOf("الخير", "النور"),
+            "النهاردة" to listOf("الصبح", "بعد", "الليل", "الظهر", "عندي", "رايح", "هروح"),
+            "بكرة" to listOf("الصبح", "الظهر", "إن", "شاء", "الله", "هروح", "عندي", "النهاردة"),
+            "الجزء" to listOf("التاني", "الأول", "الجديد"),
+            "كلمة" to listOf("تمام", "تانية", "بس", "واحدة", "جديدة"),
+            "حاجة" to listOf("تانية", "أقولها", "مهمة", "بسيطة", "كمان"),
+            "إنشاء" to listOf("الله", "شاء"),
+            "ربنا" to listOf("يكرمك", "يعينك", "يوفقك", "يحفظك", "يسلمك"),
+            "تسلم" to listOf("لي", "اديك", "ياغالي", "يا", "عيني"),
+            "المهم" to listOf("التطبيق", "الناس", "الشغل", "النتيجة", "إن")
+        ),
+        "en" to mapOf(
+            "i" to listOf("am", "have", "will", "want", "need", "think", "know", "love", "like", "can", "was", "wasn't"),
+            "you" to listOf("are", "want", "need", "have", "can", "will", "should", "know", "sent", "said", "did"),
+            "thank" to listOf("you", "god"),
+            "thanks" to listOf("a", "for", "again", "so"),
+            "how" to listOf("are", "much", "many", "do", "is", "was", "to"),
+            "are" to listOf("you", "we", "they", "there", "the", "not"),
+            "the" to listOf("same", "best", "end", "next", "first", "last", "other", "app", "file", "price"),
+            "good" to listOf("morning", "night", "luck", "idea", "job", "day", "evening", "to"),
+            "let" to listOf("me", "us", "him", "her", "go", "know", "check", "see", "try"),
+            "let's" to listOf("go", "see", "check", "talk", "do", "meet", "try"),
+            "see" to listOf("you", "it", "that", "if", "the", "about"),
+            "see you" to listOf("tomorrow", "soon", "later", "there"),
+            "talk" to listOf("to", "later", "soon", "about"),
+            "call" to listOf("me", "you", "back", "later", "tomorrow", "now"),
+            "send" to listOf("me", "it", "the", "a", "to", "back", "now"),
+            "no" to listOf("problem", "worries", "matter", "idea", "one", "thanks", "need"),
+            "i am" to listOf("fine", "good", "sorry", "here", "ready", "busy", "going", "coming"),
+            "i will" to listOf("check", "send", "call", "be", "do", "try", "tell", "let"),
+            "i need" to listOf("to", "your", "the", "a", "more", "help"),
+            "i want" to listOf("to", "the", "a", "more", "your"),
+            "i have" to listOf("a", "to", "no", "some", "the", "one"),
+            "what" to listOf("is", "are", "did", "do", "time", "about", "the", "else", "happened"),
+            "when" to listOf("are", "will", "is", "do", "you", "we", "can", "should"),
+            "where" to listOf("are", "is", "did", "do", "you", "we", "can", "to"),
+            "please" to listOf("check", "send", "call", "let", "tell", "confirm", "find", "try"),
+            "okay" to listOf("thanks", "ok", "let", "i", "good", "fine", "great", "sure"),
+            "ok" to listOf("thanks", "okay", "let", "i", "good", "fine", "will", "done"),
+            "very" to listOf("good", "nice", "important", "much", "soon", "happy", "sorry", "urgent"),
+            "this" to listOf("is", "one", "time", "morning", "evening", "week", "app", "file", "message"),
+            "that" to listOf("is", "was", "would", "sounds", "looks", "one", "morning"),
+            "today" to listOf("is", "i", "we", "at", "morning", "evening", "night"),
+            "tomorrow" to listOf("morning", "at", "is", "we", "i", "night", "evening"),
+            "money" to listOf("has", "is", "was", "to", "for", "from"),
+            "thank you" to listOf("so", "very", "for", "again", "my", "much"),
+            "you are" to listOf("welcome", "right", "amazing", "the", "so", "very"),
+            "my" to listOf("friend", "name", "phone", "number", "notes", "work", "money", "account"),
+            "your" to listOf("name", "phone", "number", "email", "message", "order", "file", "account"),
+            "does" to listOf("not", "it", "this", "that", "he", "she"),
+            "did" to listOf("you", "not", "it", "i", "he", "she", "we"),
+            "can" to listOf("you", "we", "i", "be", "get", "you please", "help", "do"),
+            "will" to listOf("be", "do", "send", "call", "check", "try", "let", "come"),
+            "have" to listOf("a", "to", "a good", "no", "some", "been", "my", "your"),
+            "not" to listOf("sure", "yet", "now", "a", "the", "working", "today", "available"),
+            "is" to listOf("the", "a", "it", "this", "that", "there", "not", "my", "your"),
+            "was" to listOf("the", "a", "it", "not", "there", "my", "very"),
+            "for" to listOf("you", "me", "the", "now", "today", "a", "this", "that"),
+            "with" to listOf("you", "me", "the", "a", "him", "her", "my", "this"),
+            "about" to listOf("the", "it", "that", "this", "you", "the order", "the price", "tomorrow"),
+            "good morning" to listOf("how", "everyone", "everybody", "sir", "my")
+        ),
+        "fr" to mapOf(
+            "je" to listOf("suis", "vais", "veux", "pense", "sais", "peux", "dois", "ai", "serai"),
+            "tu" to listOf("es", "vas", "veux", "peux", "as", "sais", "viens", "penses"),
+            "il" to listOf("faut", "est", "y", "a", "va", "faut que"),
+            "elle" to listOf("est", "va", "a", "veut", "peut"),
+            "comment" to listOf("ça", "va", "tu", "allez", "vous", "faire"),
+            "bon" to listOf("jour", "soir", "courage", "week-end"),
+            "bonne" to listOf("nuit", "journée", "chance", "année"),
+            "merci" to listOf("beaucoup", "encore", "pour", "de"),
+            "s'il vous plaît" to listOf("vérifier", "envoyer", "appeler", "confirmer", "voir"),
+            "je suis" to listOf("bien", "désolé", "ici", "prêt", "en", "d'accord", "content"),
+            "je vais" to listOf("voir", "envoyer", "appeler", "faire", "vérifier", "te", "vous"),
+            "je veux" to listOf("voir", "acheter", "commander", "savoir", "parler", "réserver"),
+            "je peux" to listOf("vous", "te", "aider", "faire", "voir", "appeler"),
+            "c'est" to listOf("bon", "bien", "fait", "ça", "très", "pour", "un", "d'accord"),
+            "ce" to listOf("matin", "soir", "jour", "n'est", "message", "fichier", "produit"),
+            "cette" to listOf("semaine", "année", "fois", "page", "photo", "application"),
+            "aujourd'hui" to listOf("je", "on", "nous", "c'est", "il", "elle"),
+            "demain" to listOf("matin", "soir", "je", "on", "à", "c'est"),
+            "très" to listOf("bien", "bon", "important", "beau", "urgent", "rapide"),
+            "pas" to listOf("de", "encore", "maintenant", "besoin", "mal", "possible"),
+            "vous" to listOf("pouvez", "voulez", "avez", "êtes", "allez", "savez"),
+            "nous" to listOf("pouvons", "allons", "avons", "sommes", "voulons", "devons"),
+            "avec" to listOf("vous", "moi", "lui", "elle", "le", "la", "mon", "votre"),
+            "pour" to listOf("vous", "moi", "le", "la", "les", "cette", "aujourd'hui", "demain"),
+            "dans" to listOf("le", "la", "les", "un", "une", "ma", "votre", "mon"),
+            "sur" to listOf("le", "la", "les", "un", "une", "mon", "votre"),
+            "les" to listOf("prix", "clients", "commandes", "photos", "documents", "notes", "produits"),
+            "un" to listOf("peu", "bon", "nouveau", "petit", "grand", "message", "fichier", "prix"),
+            "une" to listOf("photo", "commande", "application", "remise", "fois", "question"),
+            "mon" to listOf("ami", "nom", "numéro", "compte", "travail", "téléphone", "bureau"),
+            "votre" to listOf("nom", "numéro", "commande", "message", "compte", "fichier", "prix"),
+            "bonjour" to listOf("comment", "monsieur", "madame", "tout", "à"),
+            "bonsoir" to listOf("comment", "monsieur", "madame", "tout"),
+            "à" to listOf("demain", "bientôt", "vous", "moi", "la", "le", "un", "une"),
+            "tout" to listOf("est", "va", "le", "de", "suite", "d'abord"),
+            "bien" to listOf("sûr", "reçu", "merci", "joué", "entendu"),
+            "prix" to listOf("est", "total", "de", "du", "pour"),
+            "photo" to listOf("est", "de", "du", "envoyée", "prise"),
+            "message" to listOf("est", "reçu", "envoyé", "pour", "de"),
+            "numéro" to listOf("de", "est", "du", "pour"),
+            "au" to listOf("magasin", "bureau", "marché", "revoyure", "travail")
         )
     )
 
@@ -668,21 +973,31 @@ object KbLearn {
      * ٥٫٤٦: الاقتراحات — لو الكلمة الحالية غلط، أول خانة بتبقى الكلمة المصححة (مظللة)
      * والباقي كلمات تالية؛ لو صح/مفيش تصحيح: إكمال الكلمة + ٣ كلمات تالية بالتكرار.
      */
+    private fun tw(c: Int): Double = kotlin.math.sqrt(c.toDouble().coerceAtLeast(0.0))
+
+    /**
+     * ٥٫٤٦٫١: اقتراح الكلمة التالية مع تنعيم الاحتمالات وترجيح خفيف بالتكرار:
+     * score = 0.62·P(الكلمة | آخر كلمتين) + 0.30·P(الكلمة | آخر كلمة) + 0.10·(تردد الكلمة) + مزروع شائع،
+     * وكل العدّادات مُنعّمة بالجذر التربيعي عشان كلمة اتكتبت مرة ما تغلبش الأنماط المتكررة.
+     */
     fun suggest(ctx: Context, lang: String, rawTokens: List<String>, current: String): List<Sug> {
         val out = ArrayList<Sug>()
         val seen = HashSet<String>()
         val tokens = rawTokens.map { cleanWord(it) }.filter { it.isNotEmpty() }
         synchronized(lock) {
             val d = data(ctx, lang)
-            val fix = if (KbPrefs.autoCorrect(ctx) && current.isNotEmpty()) correctWord(lang, d, current) else null
-            if (fix != null) {
-                out.add(Sug(fix, true, true))
-                seen.add(norm(lang, fix))
-                seen.add(norm(lang, current))
-            } else if (current.isNotEmpty()) {
-                val nc = norm(lang, current)
+            val curNorm = if (current.isEmpty()) "" else norm(lang, current)
+            if (current.isNotEmpty() && KbPrefs.autoCorrect(ctx)) {
+                val fix = correctWord(lang, d, current)
+                if (fix != null) {
+                    out.add(Sug(fix, true, true))
+                    seen.add(norm(lang, fix))
+                    seen.add(curNorm)
+                }
+            }
+            if (out.isEmpty() && current.isNotEmpty()) {
                 val cands = d.uni.entries.asSequence()
-                    .filter { it.key.length > current.length && norm(lang, it.key).startsWith(nc) }
+                    .filter { it.key.length > current.length && norm(lang, it.key).startsWith(curNorm) }
                     .sortedByDescending { it.value }
                     .map { it.key }
                     .take(10)
@@ -693,21 +1008,70 @@ object KbLearn {
                 }
             }
             if (out.size < 3) {
-                val next = HashMap<String, Int>()
-                val nc = if (current.isEmpty()) "" else norm(lang, current)
-                if (tokens.size >= 2) {
-                    val key = tokens[tokens.size - 2] + " " + tokens[tokens.size - 1]
-                    d.tri[key]?.forEach { (w, c) ->
-                        if (w != current && norm(lang, w) != nc) next[w] = (next[w] ?: 0) + c * 4
+                val last = tokens.lastOrNull()
+                val prev2 = if (tokens.size >= 2) tokens[tokens.size - 2] else null
+                val triKey = if (prev2 != null && last != null) prev2 + " " + last else null
+                val biMap = if (last != null) d.bi[last] else null
+                val triMap = if (triKey != null) d.tri[triKey] else null
+                val biTotal = biMap?.values?.sumOf { tw(it) } ?: 0.0
+                val triTotal = triMap?.values?.sumOf { tw(it) } ?: 0.0
+                val uniTotal = d.uni.values.sumOf { tw(it) }.coerceAtLeast(1.0)
+
+                val scores = HashMap<String, Double>()
+                fun addScore(word: String, sc: Double) {
+                    val w = cleanWord(word)
+                    if (w.isEmpty() || w == current) return
+                    val wn = norm(lang, w)
+                    if (curNorm.isNotEmpty() && wn == curNorm) return
+                    scores[w] = (scores[w] ?: 0.0) + sc
+                }
+
+                // (١) السياق: آخر كلمتين (ثلاثي) — أقوى إشارة
+                if (triMap != null && triTotal > 0.0) {
+                    val hasTri = triMap.isNotEmpty()
+                    val wTri = if (hasTri) 0.62 else 0.0
+                    triMap.forEach { (w, c) -> addScore(w, wTri * tw(c) / (triTotal + 0.5)) }
+                    // لو الثلاثي موجود نكمل بالثنائي بوزن أقل
+                    if (biMap != null && biTotal > 0.0) {
+                        biMap.forEach { (w, c) -> addScore(w, 0.30 * tw(c) / (biTotal + 0.5)) }
+                    }
+                } else if (biMap != null && biTotal > 0.0) {
+                    // (٢) آخر كلمة (ثنائي)
+                    biMap.forEach { (w, c) -> addScore(w, 0.70 * tw(c) / (biTotal + 0.5)) }
+                }
+
+                // (٣) تردد الكلمة كاحتياطي خفيف — يرجّح الشائع بدون ما يغلب السياق
+                if (last != null) {
+                    val uniTop = d.uni.entries.sortedByDescending { it.value }.take(150)
+                    for ((w, c) in uniTop) addScore(w, 0.12 * tw(c) / uniTotal)
+                }
+
+                // (٤) كلمات تالية شائعة مزروعة لكل لغة
+                if (last != null) {
+                    val seedList = SEED_NEXT[lang]?.get(triKey ?: last) ?: SEED_NEXT[lang]?.get(last) ?: emptyList()
+                    seedList.forEachIndexed { idx, w ->
+                        if (idx < 12) addScore(w, 0.42 - idx * 0.03)
+                    }
+                    val seedNorm = seedList.map { norm(lang, cleanWord(it)) }.toHashSet()
+                    // لو فيه كلمة مزروعة اتقالت من المستخدم قبل كده، نرفع وزنها شوية
+                    for ((w, c) in d.uni) {
+                        if (norm(lang, w) in seedNorm && c > 0) addScore(w, 0.10 * tw(c))
                     }
                 }
-                if (tokens.isNotEmpty()) {
-                    val last = tokens.last()
-                    d.bi[last]?.forEach { (w, c) ->
-                        if (w != current && norm(lang, w) != nc) next[w] = (next[w] ?: 0) + c
+
+                // (٥) بداية الجملة: أكثر الكلمات الشائعة من قاموسه + قائمة اللغة
+                if (last == null) {
+                    if (out.isEmpty() && current.isNotEmpty()) {
+                        // إكمال كلمة أولى
+                        val cands = d.uni.entries.sortedByDescending { it.value }.map { it.key }.take(15)
+                        for (w in cands) {
+                            if (out.size >= 3) break
+                            if (seen.add(norm(lang, w))) out.add(Sug(w, false))
+                        }
                     }
                 }
-                val ranked = next.entries.sortedByDescending { it.value }.map { it.key }
+
+                val ranked = scores.entries.sortedByDescending { it.value }.map { it.key }
                 for (w in ranked) {
                     if (out.size >= 3) break
                     if (seen.add(norm(lang, w))) out.add(Sug(w, false))
@@ -841,7 +1205,13 @@ class DaftariKeyboardService : InputMethodService() {
         val suggestOn = KbPrefs.suggestOn(this)
         val clipOn = KbPrefs.clipStrip(this)
         // ٥٫٤٦: الطول زاد ~١ سم عن الافتراضي القديم (262/236 → 325/299)
-        val baseDp = if (suggestOn) 325f else 299f
+        // ٥٫٤٦٫١: الشريط السفلي بقى نصف سمكه والشريط العلوي كبر شوية → الكيبورد صغر سنة
+        val oldLayoutOn = KbPrefs.oldLayout(this)
+        val baseDp = if (suggestOn) {
+            if (oldLayoutOn) 302f else 314f
+        } else {
+            if (oldLayoutOn) 276f else 288f
+        }
         val col = FixedColumn(this, px(baseDp * scale))
         col.setBackgroundColor(bgColor)
         col.setPadding(px(1.5f), px(2.5f), px(1.5f), px(2.5f))
@@ -880,7 +1250,7 @@ class DaftariKeyboardService : InputMethodService() {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
-        col.addView(toolbarRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(30f * scale)))
+        col.addView(toolbarRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(34f * scale)))
 
         keysArea = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1197,6 +1567,9 @@ class DaftariKeyboardService : InputMethodService() {
 
     private fun updateVoiceButton() {
         voiceButton?.text = if (voiceActive) "⏹" else "🎤"
+        handler.removeCallbacks(micPulse)
+        voiceButton?.alpha = 1f
+        if (voiceActive && speech != null) handler.postDelayed(micPulse, 300L)
     }
 
     // ------------------------------------------------ المفاتيح
@@ -1416,7 +1789,8 @@ class DaftariKeyboardService : InputMethodService() {
                         buildRow(area, r.map { c -> KeySpec(displayChar(c, upper), weight = 1f) }, 1f, letterSp)
                     }
                 }
-                buildRow(area, lettersBottomRow(), if (oldLayout) 1.25f else 0.84f, specialSp)
+                // ٥٫٤٦٫١: الشريط السفلي (المسافة واللي جنبها) نصف سمكه في الوضعين
+                buildRow(area, lettersBottomRow(), if (oldLayout) 0.62f else 0.45f, specialSp)
             }
         }
     }
@@ -1676,6 +2050,30 @@ class DaftariKeyboardService : InputMethodService() {
                 renderKeys()
             }
         }
+        row(
+            "🎤 إذن المايك: " +
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED
+                ) "مسموح ✓" else "اضغط للسماح"
+        ) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                ToastCompat.show(this, "المايك مسموح ✓")
+            } else {
+                KbVoicePerm.onResult = { g ->
+                    handler.post {
+                        ToastCompat.show(
+                            this@DaftariKeyboardService,
+                            if (g) "المايك مسموح ✓ — دوس 🎤 واتكلم" else "المايك لسه مش مسموح",
+                            !g
+                        )
+                        renderKeys()
+                    }
+                }
+                KbVoicePerm.ask(this)
+            }
+        }
         row("↩ رجوع للحروف") { page = "letters"; renderKeys() }
         row(
             "حجم الكيبورد: " + when (KbPrefs.height(this)) {
@@ -1702,6 +2100,19 @@ class DaftariKeyboardService : InputMethodService() {
         }
         toggleRow("شريط آخر المنسوخات", KbPrefs.clipStrip(this)) {
             KbPrefs.setClipStrip(this, it)
+            rebuildKeeping("settings")
+        }
+        toggleRow("الوضع المستمر (المايك يفضل شغال)", KbPrefs.continuous(this)) {
+            KbPrefs.setContinuous(this, it)
+            rebuildKeeping("settings")
+        }
+        row("مهلة السكوت: " + KbPrefs.silenceSec(this) + " ثواني") {
+            val next = when (KbPrefs.silenceSec(this)) {
+                5 -> 10
+                10 -> 15
+                else -> 5
+            }
+            KbPrefs.setSilenceSec(this, next)
             rebuildKeeping("settings")
         }
         toggleRow("صوت الأزرار", KbPrefs.sound(this)) { KbPrefs.setSound(this, it) }
@@ -2011,6 +2422,26 @@ class DaftariKeyboardService : InputMethodService() {
     }
 
     // ------------------------------------------------ الكتابة بالصوت
+    private var speechLangTag = ""
+    private var speechPreferOffline = false
+    private var speechCode = "ar"
+    private var speechFailures = 0
+    private val speechRestart = Runnable {
+        if (voiceActive && voiceThread == null && speech != null) startListeningOn()
+    }
+    private val micPulse = object : Runnable {
+        private var dim = false
+        override fun run() {
+            if (!voiceActive) {
+                voiceButton?.alpha = 1f
+                return
+            }
+            dim = !dim
+            voiceButton?.alpha = if (dim) 0.3f else 1f
+            handler.postDelayed(this, 420L)
+        }
+    }
+
     private fun isOnline(): Boolean {
         return try {
             val cmn = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -2022,17 +2453,48 @@ class DaftariKeyboardService : InputMethodService() {
         }
     }
 
+    private fun hasMicPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun tagOf(code: String): String = when (code) {
+        "ar" -> "ar-EG"
+        "fr" -> "fr-FR"
+        else -> "en-US"
+    }
+
     private fun toggleVoice() {
         if (voiceActive) {
             stopVoice()
             return
         }
-        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        if (!granted) {
-            ToastCompat.show(this, "اسمح بالمايك من إعدادات دفتري ← كيبورد دفتري", true)
+        if (!hasMicPermission()) {
+            // ٥٫٤٦٫١: نطلب إذن المايك ونبدأ الاستماع لوحده أول ما يوافق
+            askMicThenStart()
             return
         }
+        beginVoice()
+    }
+
+    private fun askMicThenStart() {
+        KbVoicePerm.onResult = { granted ->
+            handler.post {
+                if (granted) {
+                    ToastCompat.show(this@DaftariKeyboardService, "المايك مسموح ✓")
+                    if (!voiceActive) beginVoice()
+                } else {
+                    ToastCompat.show(
+                        this@DaftariKeyboardService,
+                        "لازم تسمح بالمايك للكتابة بالصوت",
+                        true
+                    )
+                }
+            }
+        }
+        KbVoicePerm.ask(this)
+    }
+
+    private fun beginVoice() {
         val sp = getSharedPreferences("daftari_settings", Context.MODE_PRIVATE)
         if (!sp.getBoolean("kb_voice_seen", false)) {
             sp.edit().putBoolean("kb_voice_seen", true).apply()
@@ -2050,15 +2512,19 @@ class DaftariKeyboardService : InputMethodService() {
 
     private fun stopVoice() {
         stopVoiceInternal()
-        updateVoiceButton()
     }
 
     private fun stopVoiceInternal() {
-        speech?.let { sr ->
-            runCatching { sr.stopListening() }
-            runCatching { sr.destroy() }
-        }
+        handler.removeCallbacks(speechRestart)
+        val sr = speech
         speech = null
+        speechLangTag = ""
+        speechFailures = 0
+        sr?.let { s ->
+            runCatching { s.cancel() }
+            runCatching { s.stopListening() }
+            runCatching { s.destroy() }
+        }
         if (voiceThread != null) {
             voiceStop = true
             runCatching { voiceRecord?.stop() }
@@ -2066,6 +2532,9 @@ class DaftariKeyboardService : InputMethodService() {
         if (voiceActive) {
             voiceActive = false
             updateVoiceButton()
+        } else {
+            handler.removeCallbacks(micPulse)
+            voiceButton?.alpha = 1f
         }
     }
 
@@ -2185,29 +2654,113 @@ class DaftariKeyboardService : InputMethodService() {
         t.start()
     }
 
+    /**
+     * ٥٫٤٦٫١: إعادة كتابة الكتابة بالصوت —
+     * • مستمع واحد على خدمة الكيبورد (مش بيتقفل مع كل نتيجة) — الاستماع مستمر لحد ما تدوس ⏹.
+     * • onResults/NO_MATCH/SPEECH_TIMEOUT: النص يتكتب والاستماع يكمل تاني بدل ما يقف.
+     * • ERROR_CLIENT/RECOGNIZER_BUSY/AUDIO: نعيد إنشاء المستمع ونحاول تاني، وبعد ٣ فشلات رسالة واضحة.
+     * • ERROR_INSUFFICIENT_PERMISSIONS: نطلب الإذن ونكمّل لوحده لما يتسمح.
+     * • زر 🎤 بينبض وهو سامع (مؤشر الاستماع).
+     */
     private fun startSystemSpeech(code: String, preferOffline: Boolean) {
+        val tag = tagOf(code)
+        if (voiceActive && speech != null && speechLangTag == tag &&
+            speechPreferOffline == preferOffline && voiceThread == null
+        ) {
+            startListeningOn()
+            return
+        }
         stopVoiceInternal()
+        speechCode = code
+        speechPreferOffline = preferOffline
+        speechLangTag = tag
         val available = runCatching { SpeechRecognizer.isRecognitionAvailable(this) }.getOrDefault(false)
         if (!available) {
-            ToastCompat.show(this, "خدمة الصوت مش متاحة — نزّل موديل الكتابة بالصوت من الإعدادات", true)
+            if (KbModel.isReady(this, code)) {
+                startVosk(code)
+                return
+            }
+            ToastCompat.show(this, "الكتابة بالصوت مش متاحة على الجهاز — تقدر تنزّل موديل أوفلاين من الإعدادات", true)
             return
         }
         val sr = runCatching { SpeechRecognizer.createSpeechRecognizer(this) }.getOrNull()
         if (sr == null) {
-            ToastCompat.show(this, "خدمة الصوت مش متاحة على الجهاز", true)
+            if (KbModel.isReady(this, code)) {
+                startVosk(code)
+                return
+            }
+            ToastCompat.show(this, "الكتابة بالصوت مش متاحة على الجهاز", true)
             return
         }
         speech = sr
+        speechFailures = 0
         voiceLastPartial = ""
         voiceActive = true
+        sr.setRecognitionListener(speechListener(sr))
         updateVoiceButton()
-        val tag = when (code) {
-            "ar" -> "ar-EG"
-            "fr" -> "fr-FR"
-            else -> "en-US"
+        startListeningOn()
+    }
+
+    private fun startListeningOn() {
+        val sr = speech ?: return
+        if (!voiceActive) return
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, speechLangTag)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, speechLangTag)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, speechPreferOffline)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+            // ٥٫٤٦٫١: الوضع المستمر — مهلة السكوت من الإعدادات (٥/١٠/١٥ ثانية) قبل تثبيت الجملة
+            val cont = KbPrefs.continuous(this@DaftariKeyboardService)
+            val silenceMs = if (cont) KbPrefs.silenceSec(this@DaftariKeyboardService) * 1000L else 1500L
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, silenceMs)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, (silenceMs * 6 / 10))
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 800L)
         }
-        sr.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
+        val ok = runCatching { sr.startListening(intent) }.isSuccess
+        if (!ok) {
+            speechFailures++
+            if (speechFailures <= 2) {
+                handler.postDelayed({ if (voiceActive) recreateSpeechAndListen() }, 250L)
+            } else {
+                stopVoiceInternal()
+                ToastCompat.show(this, "الكتابة بالصوت مش متاحة على الجهاز — جرّب تاني", true)
+            }
+        }
+    }
+
+    private fun scheduleSpeechRestart(delay: Long) {
+        if (!voiceActive) return
+        handler.removeCallbacks(speechRestart)
+        handler.postDelayed(speechRestart, delay)
+    }
+
+    private fun recreateSpeechAndListen() {
+        if (!voiceActive) return
+        val old = speech
+        speech = null
+        old?.let {
+            runCatching { it.cancel() }
+            runCatching { it.destroy() }
+        }
+        val sr = runCatching { SpeechRecognizer.createSpeechRecognizer(this) }.getOrNull()
+        if (sr == null) {
+            stopVoiceInternal()
+            ToastCompat.show(this, "الكتابة بالصوت مش متاحة على الجهاز — جرّب تاني", true)
+            return
+        }
+        speech = sr
+        sr.setRecognitionListener(speechListener(sr))
+        startListeningOn()
+    }
+
+    private fun speechListener(sr: SpeechRecognizer): RecognitionListener =
+        object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                speechFailures = 0
+            }
+
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
@@ -2215,30 +2768,80 @@ class DaftariKeyboardService : InputMethodService() {
 
             override fun onError(error: Int) {
                 handler.post {
-                    if (speech === sr) {
-                        speech = null
-                        voiceActive = false
-                        updateVoiceButton()
-                    }
-                    runCatching { sr.destroy() }
-                    if (!preferOffline && (error == SpeechRecognizer.ERROR_NETWORK ||
-                            error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
-                            error == SpeechRecognizer.ERROR_SERVER) && KbModel.isReady(this@DaftariKeyboardService, lang)
-                    ) {
-                        startVosk(lang)
-                        return@post
-                    }
-                    val msg = when (error) {
+                    if (speech !== sr || !voiceActive) return@post
+                    when (error) {
                         SpeechRecognizer.ERROR_NO_MATCH,
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "ما سمعتش كلام واضح"
-                        SpeechRecognizer.ERROR_AUDIO -> "مشكلة في المايك"
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                            // ٥٫٤٦٫١: في الوضع المستمر نرجع نسمع فورًا؛ وإلا نقفل بهدوء
+                            if (KbPrefs.continuous(this@DaftariKeyboardService)) {
+                                scheduleSpeechRestart(120L)
+                            } else {
+                                stopVoiceInternal()
+                            }
+                        }
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                            stopVoiceInternal()
+                            askMicThenStart()
+                        }
                         SpeechRecognizer.ERROR_NETWORK,
                         SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
-                        SpeechRecognizer.ERROR_SERVER -> "مفيش نت للكتابة بالصوت — نزّل موديل أوفلاين من الإعدادات"
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "اسمح بالمايك من إعدادات دفتري"
-                        else -> "الكتابة بالصوت وقفت — جرّب تاني"
+                        SpeechRecognizer.ERROR_SERVER -> {
+                            if (!speechPreferOffline && KbModel.isReady(this@DaftariKeyboardService, speechCode)) {
+                                val c = speechCode
+                                stopVoiceInternal()
+                                startVosk(c)
+                            } else {
+                                speechFailures++
+                                if (speechFailures <= 2) {
+                                    scheduleSpeechRestart(350L)
+                                } else {
+                                    stopVoiceInternal()
+                                    ToastCompat.show(
+                                        this@DaftariKeyboardService,
+                                        "مفيش نت للكتابة بالصوت — نزّل موديل أوفلاين من الإعدادات",
+                                        true
+                                    )
+                                }
+                            }
+                        }
+                        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+                        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> {
+                            stopVoiceInternal()
+                            ToastCompat.show(
+                                this@DaftariKeyboardService,
+                                "اللغة دي مش مدعومة في الكتابة بالصوت — جرّب لغة تانية",
+                                true
+                            )
+                        }
+                        SpeechRecognizer.ERROR_AUDIO,
+                        SpeechRecognizer.ERROR_CLIENT,
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
+                            speechFailures++
+                            if (speechFailures <= 2) {
+                                recreateSpeechAndListen()
+                            } else {
+                                stopVoiceInternal()
+                                ToastCompat.show(
+                                    this@DaftariKeyboardService,
+                                    "الكتابة بالصوت مش متاحة على الجهاز — جرّب تاني",
+                                    true
+                                )
+                            }
+                        }
+                        else -> {
+                            speechFailures++
+                            if (speechFailures <= 1) {
+                                scheduleSpeechRestart(300L)
+                            } else {
+                                stopVoiceInternal()
+                                ToastCompat.show(
+                                    this@DaftariKeyboardService,
+                                    "الكتابة بالصوت مش متاحة على الجهاز — جرّب تاني",
+                                    true
+                                )
+                            }
+                        }
                     }
-                    ToastCompat.show(this@DaftariKeyboardService, msg, true)
                 }
             }
 
@@ -2247,41 +2850,26 @@ class DaftariKeyboardService : InputMethodService() {
                 val best = list?.firstOrNull().orEmpty()
                 commitVoiceFinal(best)
                 handler.post {
-                    if (speech === sr) {
-                        speech = null
-                        voiceActive = false
-                        updateVoiceButton()
+                    if (speech !== sr || !voiceActive) return@post
+                    speechFailures = 0
+                    if (KbPrefs.continuous(this@DaftariKeyboardService)) {
+                        // ٥٫٤٦٫١: الوضع المستمر — نرجع نسمع تاني فورًا لحد ما تدوس ⏹
+                        scheduleSpeechRestart(120L)
+                    } else {
+                        stopVoiceInternal()
                     }
-                    runCatching { sr.destroy() }
                 }
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
+                if (speech !== sr || !voiceActive) return
                 val list = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val best = list?.firstOrNull().orEmpty()
                 if (best.isNotEmpty()) updateVoicePartial(best)
             }
 
             override fun onEvent(eventType: Int, params: Bundle?) {}
-        })
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, tag)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
-            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
-            // ٥٫٤٦: تقصير مهل الانتظار عشان الكلام يظهر أسرع (Partial results)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 650L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 400L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 700L)
         }
-        val started = runCatching { sr.startListening(intent) }.isSuccess
-        if (!started) {
-            stopVoiceInternal()
-            ToastCompat.show(this, "الكتابة بالصوت مش شغالة على الجهاز ده", true)
-        }
-    }
 
     companion object {
         private val SYMBOL_ROWS: List<List<String>> = listOf(
