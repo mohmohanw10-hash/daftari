@@ -2939,6 +2939,20 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
             }
         }
 
+        // ------------------------------------------------ ٥٫٤٣: الجديد
+        SettingsCard(query = q, title = "٥٫٤٣: الجديد") {
+            Text(
+                "• الحفظ الفوري للحافظة اتعمل من جذوره: الخدمة بتسمع تغيّر الحافظة من النظام مباشرة (PrimaryClipChangedListener) وتقرا النص وتحفظه فورًا، ولو القراءة اترفضت بتفحص الحافظة مع أحداث إمكانية الوصول كل ٣٠٠ مللي، وفضل احتياطي النص المحدد وزر «نسخ». ومعاها حالة أخضر/أحمر وزرار «إعادة تشغيل الخدمة» عشان سامسونج ساعات بتقفل الخدمة بعد التحديث.
+" +
+                    "• شاشة «ⓘ تشخيص الحافظة»: آخر ١٠ أحداث (النوع والتطبيق والوقت ونتيجة قراءة الحافظة) + آخر نص اتسجل + زرار «📋 نسخ تجريبي» بنص عشوائي تتأكد بيه إن الخدمة بتمسك.
+" +
+                    "• فقاعة عائمة صغيرة ونصف شفافة خاصة بحافظة النصوص فوق كل التطبيقات: تتسحب وتفضل مكانها، وضغطة تفتح النصوص المنسوخة على طول — اختيارية تتفتح/تتقفل من إعدادات حافظة النصوص وهي مستقلة عن فقاعة دفتري.
+" +
+                    "• الفقاعة العامة: العرض زي ما هو ٢٦٠dp والطول زاد شوية (منطقة عرض الأدوات بقت أطول)، والأزرار بتتقسم على المساحة الكلية وتصغر تدريجياً لو الأدوات زادت عشان تستوعب الكل.",
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+
         // ------------------------------------------------ ٥٫٤٢: الجديد
         SettingsCard(query = q, title = "٥٫٤٢: الجديد") {
             Text(
@@ -2974,7 +2988,10 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
             var c41Sort by remember { mutableStateOf(ClipPrefs.sortOrder(context)) }
             var c41Access by remember { mutableStateOf(ClipPrefs.instantAccess(context)) }
             var c41AccessOn by remember { mutableStateOf(ClipAccess.enabled(context)) }
+            var c41Live by remember { mutableStateOf(ClipAccess.serviceConnected(context)) }
             var c41Help by remember { mutableStateOf(false) }
+            var c41Diag by remember { mutableStateOf(false) }
+            var c41Bubble by remember { mutableStateOf(ClipPrefs.clipBubble(context)) }
             Text(
                 "فولدر «النصوص المنسوخة» جواه ملف واحد، كل نص بتنسخه بيتحفظ فيه بالترتيب — من غير حد لعدد النصوص.",
                 style = MaterialTheme.typography.labelSmall
@@ -3044,14 +3061,58 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
                     "الحالة: الخدمة غير مفعّلة — اختياري ومقفول افتراضيًا، ومن غيرها كل حاجة شغالة عادي. التفعيل من «تعليمات التفعيل».",
                 style = MaterialTheme.typography.labelSmall
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 TextButton(onClick = {
                     c41AccessOn = ClipAccess.enabled(context)
+                    c41Live = ClipAccess.serviceConnected(context)
                     c41Help = true
                 }) { Text("تعليمات التفعيل") }
                 TextButton(onClick = {
                     ClipAccess.openSettings(context)
                 }) { Text("إعدادات إمكانية الوصول") }
+                TextButton(onClick = {
+                    val ok = ClipAccess.restart(context)
+                    c41AccessOn = ClipAccess.enabled(context)
+                    c41Live = ClipAccess.serviceConnected(context)
+                    ToastCompat.show(context, if (ok) "الخدمة اتعاد تشغيلها ✓" else "شغّل الخدمة من إعدادات إمكانية الوصول", !ok)
+                }) { Text("🔄 إعادة تشغيل الخدمة") }
+                TextButton(onClick = { c41Diag = true }) { Text("ⓘ تشخيص الحافظة") }
+            }
+            Text(
+                when {
+                    c41AccessOn && c41Live -> "🟢 الخدمة مفعّلة ومتصلة ✓"
+                    c41AccessOn -> "🟠 الخدمة مفعّلة بس مش متصلة — جرّب «إعادة تشغيل الخدمة»"
+                    else -> "🔴 الخدمة غير مفعّلة"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (c41AccessOn && c41Live) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+            )
+            Spacer(Modifier.height(4.dp))
+            SwitchRow("فقاعة حافظة النصوص العائمة (فوق كل التطبيقات)", c41Bubble) { on ->
+                c41Bubble = on
+                ClipPrefs.setClipBubble(context, on)
+                settings.click()
+                if (on) {
+                    if (ClipBubbleService.canDraw(context)) {
+                        ClipBubbleService.ensure(context)
+                        ToastCompat.show(context, "فقاعة حافظة النصوص ظهرت ✓")
+                    } else {
+                        ClipBubbleService.openOverlaySettings(context)
+                        ToastCompat.show(context, "اسمح بالظهور فوق التطبيقات", true)
+                    }
+                } else {
+                    ClipBubbleService.stop(context)
+                }
+            }
+            if (c41Diag) {
+                ClipDiagDialog(onDismiss = {
+                    c41Diag = false
+                    c41AccessOn = ClipAccess.enabled(context)
+                    c41Live = ClipAccess.serviceConnected(context)
+                })
             }
             if (c41Help) {
                 ClipAccessHelpDialog(onDismiss = {
@@ -3298,7 +3359,7 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
 
         SettingsCard(query = q, title = "عن دفتري") {
             Text(
-                "دفتري ٥٫٤٢ — محرر ملاحظات ومسجل صوتي وأدوات ومسبحة ومواقيت صلاة وأذان وقبلة وماسح مستندات، كله على جهازك من غير إنترنت.",
+                "دفتري ٥٫٤٣ — محرر ملاحظات ومسجل صوتي وأدوات ومسبحة ومواقيت صلاة وأذان وقبلة وماسح مستندات، كله على جهازك من غير إنترنت.",
                 style = MaterialTheme.typography.bodySmall
             )
             Spacer(Modifier.height(4.dp))
@@ -3446,9 +3507,10 @@ private val settingsKeywords = mapOf(
     "ورقة مسطرة" to "ورقة مسطرة خطوط مسطرة سطور الملاحظة",
     "محاذاة النص" to "محاذاة النص يمين وسط يسار",
     "٥٫٤٠: الجديد" to "٥٫٤٠ جديد حاسبة لصق عملية سطور جديدة أرقام عربية مظاهر ألوان ذهبي أزرق وردي أخضر رملي مظهر الحاسبة سكتش تكبير تحريك صفحة كاملة ملء الشاشة فقاعة عائمة أدوات الملاحظة تنسيق تحديد الكل تراجع إعادة بحث ترجمة مشاركة فقاعة",
+    "٥٫٤٣: الجديد" to "٥٫٤٣ جديد حافظة النصوص الحفظ الفوري مستمع الحافظة PrimaryClipChangedListener إعادة تشغيل الخدمة أخضر أحمر تشخيص الحافظة نسخ تجريبي آخر ١٠ أحداث فقاعة حافظة النصوص العائمة نصف شفافة فوق التطبيقات الفقاعة العامة طول عرض ٢٦٠ أزرار تتناسب تصغر تدريجيا أدوات أكتر استيعاب",
     "٥٫٤٢: الجديد" to "٥٫٤٢ جديد حافظة النصوص النصوص المنسوخة الترتيب الأحدث فوق الأقدم فوق الضغط المطول ضغطتين إخفاء فقاعة المايك إخفاء الفقاعة كل الأدوات ابحث في الأدوات مسافات ضيقة الحفظ الفوري إمكانية الوصول الخدمة مفعّلة غير مفعّلة إشعار حفظ تراجع",
     "٥٫٤١: الجديد" to "٥٫٤١ جديد حافظة النصوص النصوص المنسوخة الحافظة نسخ نسخ تلقائي النسخ بضغطة عدد السطور المثبتة تثبيت الفقاعة ٥ في الصف توسيع أفقي ويدجت شريط الأدوات الإشعار مشاركة حفظ من الحافظة تراجع بحث حفظ فوري إمكانية الوصول Accessibility إشعار اتسجل",
-    "حافظة النصوص" to "حافظة النصوص النصوص المنسوخة الحافظة حفظ تلقائي عند فتح دفتري تجاهل كلمات المرور أكواد التحقق كود تحقق OTP النسخ بضغطة عدد السطور المعروضة سطر نص كامل بحث تثبيت حذف تراجع مشاركة فولدر ملف حفظ تلقائي فوري إمكانية الوصول Accessibility تعليمات التفعيل إشعار اتسجل",
+    "حافظة النصوص" to "حافظة النصوص النصوص المنسوخة الحافظة حفظ تلقائي عند فتح دفتري تجاهل كلمات المرور أكواد التحقق كود تحقق OTP النسخ بضغطة عدد السطور المعروضة سطر نص كامل بحث تثبيت حذف تراجع مشاركة فولدر ملف حفظ تلقائي فوري إمكانية الوصول Accessibility تعليمات التفعيل إشعار اتسجل تشخيص الحافظة نسخ تجريبي إعادة تشغيل الخدمة فقاعة حافظة النصوص العائمة فقاعة عائمة نصف شفافة فوق التطبيقات",
     "فقاعة أدوات الملاحظة" to "فقاعة عائمة أدوات الملاحظة ملاحظة سحب تحريك أدوات تنسيق",
     "عن دفتري" to "إصدار نسخة عن معلومات عن"
 )

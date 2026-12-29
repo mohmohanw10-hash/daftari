@@ -775,6 +775,20 @@
                 android:resource="@xml/clipboard_widget_info" />
         </receiver>
 
+        <!-- ٥٫٤٣: فقاعة عائمة صغيرة خاصة بحافظة النصوص (اختيارية من إعدادات حافظة النصوص) -->
+        <service
+            android:name=".ClipBubbleService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android:foregroundServiceType"
+                android:value="specialUse" />
+        </service>
+
+        <receiver
+            android:name=".ClipBubbleStopReceiver"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

@@ -998,6 +998,27 @@ class BubbleService : Service() {
             addPairRow(toolsBtn, searchBtn)
             box.addView(search)
 
+            // ٥٫٤٣: نفس عرض الفقاعة (٢٦٠dp) والزيادة في الطول بس — والمساحة الكلية بتتقسم على الأزرار،
+            // ولو الأدوات زادت بعدين الأزرار تصغر تدريجياً عشان تستوعب الكل
+            val allToolsCount = BubbleTools.visible(this@BubbleService).size
+            val toolRows = ((allToolsCount + 4) / 5).coerceAtLeast(1)
+            val gridAreaH = dp(520)
+            val cellH = (gridAreaH / toolRows).coerceIn(dp(30), dp(72))
+            val gridH = minOf(gridAreaH, toolRows * cellH)
+            val pinCellH = (cellH * 0.8f).toInt().coerceIn(dp(28), dp(54))
+            val toolTextSp = when {
+                cellH >= dp(56) -> 11f
+                cellH >= dp(42) -> 10f
+                cellH >= dp(34) -> 9f
+                else -> 8f
+            }
+            val pinTextSp = when {
+                cellH >= dp(56) -> 18f
+                cellH >= dp(42) -> 15f
+                cellH >= dp(34) -> 13f
+                else -> 11f
+            }
+
             // أول سطر: المثبّتة (أو الأكثر استخدامًا لو لسه مفيش تثبيت)
             val favs = pinnedDests()
             if (favs.isNotEmpty()) {
@@ -1022,7 +1043,7 @@ class BubbleService : Service() {
                             row.addView(TextView(this).apply {
                                 text = d.emoji
                                 setTextColor(0xFFE9F2EE.toInt())
-                                textSize = 15f
+                                textSize = pinTextSp
                                 gravity = Gravity.CENTER
                                 includeFontPadding = false
                                 background = GradientDrawable().apply {
@@ -1030,7 +1051,7 @@ class BubbleService : Service() {
                                     setColor(0xFF1B2A24.toInt())
                                     setStroke(dp(1), 0xFF33534A.toInt())
                                 }
-                                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+                                layoutParams = LinearLayout.LayoutParams(0, pinCellH, 1f)
                                 isClickable = true
                                 setOnClickListener {
                                     hideMenu()
@@ -1039,7 +1060,7 @@ class BubbleService : Service() {
                             })
                         } else {
                             row.addView(android.view.View(this@BubbleService).apply {
-                                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+                                layoutParams = LinearLayout.LayoutParams(0, pinCellH, 1f)
                             })
                         }
                     }
@@ -1081,7 +1102,7 @@ class BubbleService : Service() {
                             row.addView(TextView(this@BubbleService).apply {
                                 text = d.emoji + "\n" + d.label
                                 setTextColor(0xFFE9F2EE.toInt())
-                                textSize = 10f
+                                textSize = toolTextSp
                                 gravity = Gravity.CENTER
                                 includeFontPadding = false
                                 setLineSpacing(0f, 0.95f)
@@ -1090,7 +1111,7 @@ class BubbleService : Service() {
                                     setColor(0xFF1B2A24.toInt())
                                     setStroke(dp(1), 0xFF33534A.toInt())
                                 }
-                                layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f)
+                                layoutParams = LinearLayout.LayoutParams(0, cellH, 1f)
                                 isClickable = true
                                 setOnClickListener {
                                     hideMenu()
@@ -1099,7 +1120,7 @@ class BubbleService : Service() {
                             })
                         } else {
                             row.addView(android.view.View(this@BubbleService).apply {
-                                layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f)
+                                layoutParams = LinearLayout.LayoutParams(0, cellH, 1f)
                             })
                         }
                         c++
@@ -1116,8 +1137,7 @@ class BubbleService : Service() {
             })
             val quickScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
             quickScroll.addView(gridBox)
-            // ٥٫٤٢: الزرار الصغيرة فوق وتحت خلت مساحة أكبر لشبكة الأدوات
-            val gridH: Int = if (BubbleTools.visible(this).size > 20) dp(440) else LinearLayout.LayoutParams.WRAP_CONTENT
+            // ٥٫٤٣: مساحة عرض الأدوات بقت أطول شوية والأزرار بتتقسم على المساحة الكلية
             box.addView(
                 quickScroll,
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, gridH)
@@ -1401,6 +1421,7 @@ class BubbleService : Service() {
             try {
                 val p = sp(ctx)
                 if (p.getBoolean("bubble", false) && p.getBoolean("bubble_on_app_open", true)) ensure(ctx)
+                ClipBubbleService.ensure(ctx)
             } catch (t: Throwable) {
             }
         }

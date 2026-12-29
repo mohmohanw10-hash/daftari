@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -132,6 +133,13 @@ object ClipPrefs {
 
     fun setInstantAccess(ctx: Context, v: Boolean) {
         sp(ctx).edit().putBoolean("clip_access", v).apply()
+    }
+
+    /** ٥٫٤٣: فقاعة عائمة صغيرة ونصف شفافة خاصة بحافظة النصوص على الشاشة الرئيسية (اختيارية — مقفولة افتراضيًا). */
+    fun clipBubble(ctx: Context): Boolean = sp(ctx).getBoolean("clip_bubble", false)
+
+    fun setClipBubble(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("clip_bubble", v).apply()
     }
 }
 
@@ -329,6 +337,14 @@ object ClipStore {
         }
     }
 
+    /** ٥٫٤٣: نسخ نص تجريبي للحافظة من غير علامة النسخ الذاتي — عشان خدمة الحفظ الفوري تمسكه في «تشخيص الحافظة». */
+    fun copyForTest(ctx: Context, text: String) {
+        runCatching {
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("دفتري تجريبي", text))
+        }
+    }
+
     /** مشاركة نص من أي تطبيق. */
     fun shareText(ctx: Context, text: String) {
         runCatching {
@@ -410,7 +426,20 @@ fun ClipboardPane(onClose: () -> Unit) {
     var tapCopy by remember { mutableStateOf(ClipPrefs.tapCopy(context)) }
     var editing by remember { mutableStateOf<ClipEntry?>(null) }
     var showAccess by remember { mutableStateOf(false) }
-    var accessRunning by remember { mutableStateOf(ClipPrefs.instantAccess(context) && ClipAccess.enabled(context)) }
+    var showDiag by remember { mutableStateOf(false) }
+    var accessOn by remember { mutableStateOf(ClipAccess.enabled(context)) }
+    var accessLive by remember { mutableStateOf(ClipAccess.serviceConnected(context)) }
+    var clipBubbleOn by remember { mutableStateOf(ClipPrefs.clipBubble(context)) }
+
+    // ٥٫٤٣: تحديث حالة الخدمة وزرار الفقاعة باستمرار
+    LaunchedEffect(Unit) {
+        while (true) {
+            accessOn = ClipAccess.enabled(context)
+            accessLive = ClipAccess.serviceConnected(context)
+            clipBubbleOn = ClipPrefs.clipBubble(context)
+            delay(1200)
+        }
+    }
 
     fun reload() {
         scope.launch {
@@ -424,7 +453,8 @@ fun ClipboardPane(onClose: () -> Unit) {
         withContext(Dispatchers.IO) {
             runCatching { ClipStore.autoCapture(context) }
         }
-        accessRunning = ClipPrefs.instantAccess(context) && ClipAccess.enabled(context)
+        accessOn = ClipAccess.enabled(context)
+        accessLive = ClipAccess.serviceConnected(context)
         reload()
     }
 
@@ -471,25 +501,60 @@ fun ClipboardPane(onClose: () -> Unit) {
                     if (loading) "…" else "${entries.size} نص",
                     style = MaterialTheme.typography.labelSmall
                 )
+                TextButton(onClick = { showDiag = true }) { Text("ⓘ") }
             }
 
-            // حالة الحفظ الفوري (إمكانية الوصول) + فتح إعدادات النظام
+            // ٥٫٤٣: حالة الخدمة (أخضر/أحمر) + إعادة التشغيل + إعدادات النظام + تشخيص الحافظة
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val alive = accessOn && accessLive
                 Text(
-                    if (accessRunning) "⚡ الخدمة مفعّلة ✓"
-                    else "⚡ الخدمة غير مفعّلة",
+                    when {
+                        alive -> "⚡ الخدمة مفعّلة ✓"
+                        accessOn -> "⚡ الخدمة مفعّلة بس مش متصلة"
+                        else -> "⚡ الخدمة غير مفعّلة"
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (accessRunning) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (alive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(onClick = {
-                    accessRunning = ClipPrefs.instantAccess(context) && ClipAccess.enabled(context)
+                    val ok = ClipAccess.restart(context)
+                    accessOn = ClipAccess.enabled(context)
+                    accessLive = ClipAccess.serviceConnected(context)
+                    if (!ok) ToastCompat.show(context, "شغّل الخدمة من إعدادات إمكانية الوصول", true)
+                    else ToastCompat.show(context, "الخدمة اتعاد تشغيلها ✓")
+                }) { Text("🔄 إعادة تشغيل الخدمة") }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp).horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                TextButton(onClick = {
+                    accessOn = ClipAccess.enabled(context)
+                    accessLive = ClipAccess.serviceConnected(context)
                     showAccess = true
                 }) { Text("إعدادات إمكانية الوصول") }
+                TextButton(onClick = { showDiag = true }) { Text("ⓘ تشخيص الحافظة") }
+                TextButton(onClick = {
+                    val on = !clipBubbleOn
+                    clipBubbleOn = on
+                    ClipPrefs.setClipBubble(context, on)
+                    if (on) {
+                        if (ClipBubbleService.canDraw(context)) {
+                            ClipBubbleService.ensure(context)
+                            ToastCompat.show(context, "فقاعة حافظة النصوص ظهرت ✓")
+                        } else {
+                            ClipBubbleService.openOverlaySettings(context)
+                            ToastCompat.show(context, "اسمح بالظهور فوق التطبيقات", true)
+                        }
+                    } else {
+                        ClipBubbleService.stop(context)
+                    }
+                }) { Text(if (clipBubbleOn) "📋 إخفاء الفقاعة العائمة" else "📋 إظهار الفقاعة العائمة") }
             }
 
             Row(
@@ -684,9 +749,14 @@ fun ClipboardPane(onClose: () -> Unit) {
         ClipAccessHelpDialog(
             onDismiss = {
                 showAccess = false
-                accessRunning = ClipPrefs.instantAccess(context) && ClipAccess.enabled(context)
+                accessOn = ClipAccess.enabled(context)
+                accessLive = ClipAccess.serviceConnected(context)
             }
         )
+    }
+
+    if (showDiag) {
+        ClipDiagDialog(onDismiss = { showDiag = false })
     }
 
     val edit = editing
@@ -873,23 +943,22 @@ object ClipAccess {
     fun serviceConnected(ctx: Context): Boolean =
         runCatching { sp(ctx).getBoolean("clip_access_connected", false) }.getOrDefault(false)
 
-    /** هل خدمة إمكانية الوصول مفعّلة من إعدادات النظام؟ */
+    /** ٥٫٤٣: هل خدمة إمكانية الوصول مفعّلة في النظام؟ المصدر قايمة النظام نفسها مش ذاكرة قديمة. */
     fun enabled(ctx: Context): Boolean {
         val list = runCatching {
             val am = ctx.applicationContext
                 .getSystemService(Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager
             am?.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
-        }.getOrNull()
-        if (list != null) {
-            val hit = list.any { info ->
-                val si = info.resolveInfo?.serviceInfo
-                si != null && si.packageName == ctx.packageName &&
-                    si.name == ClipAccessibilityService::class.java.name
-            }
-            if (hit) return true
+        }.getOrNull() ?: return false
+        return list.any { info ->
+            val si = info.resolveInfo?.serviceInfo
+            si != null && si.packageName == ctx.packageName &&
+                si.name == ClipAccessibilityService::class.java.name
         }
-        return serviceConnected(ctx)
     }
+
+    /** الخدمة مفعّلة في النظام وموصّلة فعليًا (أخضر). */
+    fun isAlive(ctx: Context): Boolean = enabled(ctx) && serviceConnected(ctx)
 
     /** فتح Settings → Accessibility. */
     fun openSettings(ctx: Context) {
@@ -901,30 +970,204 @@ object ClipAccess {
             )
         }
     }
+
+    /**
+     * ٥٫٤٣: «إعادة تشغيل الخدمة» — تقفل وتفتح الخدمة من إعدادات النظام لو مسموح،
+     * وإلا (وهو العادي) بتفتح شاشة إمكانية الوصول عشان المستخدم يشغّلها من جديد.
+     */
+    fun restart(ctx: Context): Boolean {
+        return try {
+            val cr = ctx.applicationContext.contentResolver
+            val comp = android.content.ComponentName(
+                ctx.applicationContext,
+                ClipAccessibilityService::class.java
+            ).flattenToString()
+            val suffix = "/" + ClipAccessibilityService::class.java.name
+            val cur = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+            val parts = cur.split(':').filter { it.isNotBlank() }.toMutableSet()
+            val matches = parts.filter { it.equals(comp, ignoreCase = true) || it.endsWith(suffix) }
+            if (matches.isEmpty()) {
+                openSettings(ctx)
+                false
+            } else {
+                parts.removeAll(matches.toSet())
+                Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, parts.joinToString(":"))
+                parts.add(comp)
+                Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, parts.joinToString(":"))
+                true
+            }
+        } catch (t: Throwable) {
+            openSettings(ctx)
+            false
+        }
+    }
+
+    // ---------- ٥٫٤٣: تشخيص الحافظة (آخر ١٠ أحداث + آخر نص اتسجل)
+
+    private const val DIAG_KEY = "clip_diag_v543"
+    private const val LAST_KEY = "clip_last_captured_v543"
+    private val diagLock = Any()
+
+    fun recordDiag(ctx: Context, type: String, pkg: String, read: String) {
+        runCatching {
+            synchronized(diagLock) {
+                val arr = org.json.JSONArray()
+                arr.put(
+                    JSONObject()
+                        .put("type", type)
+                        .put("pkg", pkg)
+                        .put("time", System.currentTimeMillis())
+                        .put("read", read)
+                )
+                val old = runCatching {
+                    org.json.JSONArray(sp(ctx).getString(DIAG_KEY, "[]"))
+                }.getOrDefault(org.json.JSONArray())
+                var i = 0
+                while (i < old.length() && arr.length() < 10) {
+                    arr.put(old.get(i))
+                    i++
+                }
+                sp(ctx).edit().putString(DIAG_KEY, arr.toString()).apply()
+            }
+        }
+    }
+
+    fun diag(ctx: Context): List<ClipDiagEvent> {
+        val out = ArrayList<ClipDiagEvent>()
+        runCatching {
+            val arr = org.json.JSONArray(sp(ctx).getString(DIAG_KEY, "[]"))
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                out.add(
+                    ClipDiagEvent(
+                        type = o.optString("type", ""),
+                        pkg = o.optString("pkg", ""),
+                        time = o.optLong("time", 0L),
+                        read = o.optString("read", "")
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    fun clearDiag(ctx: Context) {
+        runCatching { sp(ctx).edit().remove(DIAG_KEY).apply() }
+    }
+
+    fun setLastCaptured(ctx: Context, text: String) {
+        runCatching { sp(ctx).edit().putString(LAST_KEY, text).apply() }
+    }
+
+    fun lastCaptured(ctx: Context): String =
+        runCatching { sp(ctx).getString(LAST_KEY, "").orEmpty() }.getOrDefault("")
 }
 
+data class ClipDiagEvent(val type: String, val pkg: String, val time: Long, val read: String)
+
 /**
- * ٥٫٤٢: خدمة Accessibility الاختيارية — بتمسك النسخ فورًا من أحداث إمكانية الوصول نفسها.
- * من أندرويد ١٠ التطبيقات في الخلفية (حتى خدمة إمكانية الوصول) غالبًا مش قادرة تقرا الحافظة،
- * فبناخد النص المحدد من حدث تحديد النص (TYPE_VIEW_TEXT_SELECTION_CHANGED) قبل ما التحديد يتقفل
- * (أو من زرار «نسخ» في القايمة)، وبنحاول نقرا الحافظة كمان لو مسموح.
+ * ٥٫٤٣: خدمة Accessibility الاختيارية — بتمسك النسخ فورًا من تغيّر الحافظة ومن أحداث إمكانية الوصول.
+ * بالترتيب:
+ * ١) مستمع ClipboardManager.addPrimaryClipChangedListener + قراءة الحافظة مباشرة وتحفظ النص فورًا.
+ * ٢) لو القراءة اترمت SecurityException: فحص الحافظة مع كل حدث إمكانية وصول (كل ٣٠٠ مللي تقريبًا).
+ * ٣) احتياطي: النص المحدد وقت ما التحديد يتقفل، أو دوس «نسخ / نسخ الكل / Copy / نسخ النص».
  */
 class ClipAccessibilityService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
-    private val checkTask = Runnable { checkClipboard() }
-    private var lastCheck = 0L
+    private var clipManager: ClipboardManager? = null
+    private var clipListener: ClipboardManager.OnPrimaryClipChangedListener? = null
     private var lastSeen = ""
+    private var lastPollAt = 0L
+    private var lastPkg = ""
     private var selText: String? = null
     private var selAt = 0L
     private var lastCaptureText = ""
     private var lastCaptureAt = 0L
+    private var lastChangeAt = 0L
+
+    private data class ReadResult(val text: String?, val allowed: Boolean, val msg: String)
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         ClipAccess.markService(true, this)
-        // نسيب اللي في الحافظة وقت التفعيل — نمسك اللي يتنسخ بعد كده بس
-        lastSeen = ClipStore.readClipboard(this)?.trim().orEmpty()
+        runCatching {
+            serviceInfo = serviceInfo?.apply {
+                eventTypes = AccessibilityEvent.TYPES_ALL_MASK
+                flags = flags or
+                    AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+                    AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+                    AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+                notificationTimeout = 100
+            }
+        }
+        ensureClipboardListener()
+        lastSeen = readClip("بداية الخدمة", log = false).text?.trim().orEmpty()
+        ClipAccess.recordDiag(this, "SERVICE_CONNECTED", lastPkg, "الخدمة اتوصلت ✓")
+    }
+
+    private fun ensureClipboardListener() {
+        try {
+            val cm = (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager) ?: return
+            clipManager = cm
+            if (clipListener == null) {
+                val l = ClipboardManager.OnPrimaryClipChangedListener { onClipChanged() }
+                clipListener = l
+                cm.addPrimaryClipChangedListener(l)
+            }
+        } catch (t: Throwable) {
+            ClipAccess.recordDiag(this, "LISTENER_ERROR", lastPkg, "تعذر مستمع الحافظة: " + t.javaClass.simpleName)
+        }
+    }
+
+    /** ٥٫٤٣: تغيّر الحافظة من النظام — أول طريق: نقرا اللي اتنسخ ونحفظه فورًا. */
+    private fun onClipChanged() {
+        if (!ClipPrefs.instantAccess(this)) return
+        lastChangeAt = System.currentTimeMillis()
+        val r = readClip("تغيّر الحافظة (نظام)", log = true)
+        val t = r.text?.trim().orEmpty()
+        if (t.isNotEmpty()) {
+            if (t != lastSeen) capture(t)
+            else ClipAccess.recordDiag(this, "تغيّر الحافظة", lastPkg, "قراءة ✓ — نفس النص المحفوظ")
+        }
+    }
+
+    private fun readClip(tag: String, log: Boolean): ReadResult {
+        return try {
+            val cm = clipManager
+                ?: (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager).also { clipManager = it }
+            val clip = cm?.primaryClip
+            if (clip == null || clip.itemCount <= 0) {
+                if (log) ClipAccess.recordDiag(this, tag, lastPkg, "قراءة ✓ — الحافظة فاضية")
+                ReadResult(null, true, "فاضية")
+            } else {
+                val t = clip.getItemAt(0).coerceToText(this)?.toString()?.trim().orEmpty()
+                if (log) {
+                    ClipAccess.recordDiag(
+                        this, tag, lastPkg,
+                        if (t.isEmpty()) "قراءة ✓ — مفيش نص"
+                        else "قراءة ✓: " + t.take(48).replace("\n", " ")
+                    )
+                }
+                ReadResult(if (t.isEmpty()) null else t, true, "تمام")
+            }
+        } catch (se: SecurityException) {
+            if (log) ClipAccess.recordDiag(this, tag, lastPkg, "خطأ: SecurityException — القراءة ممنوعة")
+            ReadResult(null, false, "SecurityException")
+        } catch (t: Throwable) {
+            if (log) ClipAccess.recordDiag(this, tag, lastPkg, "خطأ: " + t.javaClass.simpleName)
+            ReadResult(null, false, t.javaClass.simpleName)
+        }
+    }
+
+    private fun eventName(type: Int): String = when (type) {
+        AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> "TEXT_SELECTION_CHANGED"
+        AccessibilityEvent.TYPE_VIEW_CLICKED -> "VIEW_CLICKED"
+        AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> "TEXT_CHANGED"
+        AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> "WINDOW_STATE_CHANGED"
+        AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> "WINDOW_CONTENT_CHANGED"
+        AccessibilityEvent.TYPE_VIEW_FOCUSED -> "VIEW_FOCUSED"
+        else -> "EVENT_" + type
     }
 
     private fun eventText(e: AccessibilityEvent): String {
@@ -941,26 +1184,32 @@ class ClipAccessibilityService : AccessibilityService() {
         try {
             if (!ClipPrefs.instantAccess(this)) return
             val now = System.currentTimeMillis()
+            val pkg = event.packageName?.toString().orEmpty()
+            if (pkg.isNotEmpty()) lastPkg = pkg
             when (event.eventType) {
                 AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> handleSelection(event, now)
                 AccessibilityEvent.TYPE_VIEW_CLICKED -> handleClick(event)
             }
-            val t = event.eventType
-            val relevant = t == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED ||
-                t == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
-                t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-                t == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
-                t == AccessibilityEvent.TYPE_VIEW_CLICKED
-            if (!relevant) return
-            if (now - lastCheck < 400L) return
-            lastCheck = now
-            handler.removeCallbacks(checkTask)
-            handler.postDelayed(checkTask, 150L)
-        } catch (e: Throwable) {
+            // ٥٫٤٣: فحص الحافظة مع أحداث إمكانية الوصول (كل ٣٠٠ مللي) كطريق تاني لو القراءة المباشرة اترفضت
+            if (now - lastPollAt >= 300L) {
+                lastPollAt = now
+                val r = readClip("فحص حافظة", log = false)
+                val t = r.text?.trim().orEmpty()
+                if (t.isNotEmpty() && t != lastSeen) {
+                    ClipAccess.recordDiag(
+                        this, "فحص بعد " + eventName(event.eventType), pkg,
+                        "قراءة ✓: " + t.take(48).replace("\n", " ")
+                    )
+                    capture(t)
+                } else if (!r.allowed && now - lastChangeAt > 800L) {
+                    ClipAccess.recordDiag(this, "فحص بعد " + eventName(event.eventType), pkg, r.msg)
+                }
+            }
+        } catch (t: Throwable) {
         }
     }
 
-    /** التحديد: لما يتكوّن تحديد نحفظه، ولما يتقفل على نقطة (دوس «نسخ») ناخد النص المحدد. */
+    /** التحديد: لما يتكوّن تحديد نحفظه، ولما يتقفل (دوس «نسخ») ناخد اللي في الحافظة أو النص المحدد. */
     private fun handleSelection(e: AccessibilityEvent, now: Long) {
         if (e.isPassword) return
         val full = eventText(e)
@@ -975,40 +1224,35 @@ class ClipAccessibilityService : AccessibilityService() {
                 if (text.isNotEmpty() && text.length <= ClipStore.MAX_LEN) {
                     selText = text
                     selAt = now
+                    ClipAccess.recordDiag(this, "تحديد نص", lastPkg, "محدد: " + text.take(40).replace("\n", " "))
                 }
             }
             return
         }
-        // التحديد اتقفل على نقطة = غالبًا المستخدم دوس «نسخ» (أو لمسة بإلغاء التحديد)
         val pending = selText
-        if (!pending.isNullOrEmpty() && now - selAt in 0L..8000L) {
-            val clip = ClipStore.readClipboard(this)
+        if (!pending.isNullOrEmpty() && now - selAt in 0L..12000L) {
+            val r = readClip("قفل التحديد", log = true)
+            val c = r.text?.trim().orEmpty()
             selText = null
-            if (clip != null) {
-                val c = clip.trim()
-                if (c.isNotEmpty() && c != lastSeen) {
-                    capture(c)
-                } else if (c == pending) {
-                    capture(pending)
-                }
-                // لو الحافظة ما اتغيرتش: دي غالبًا لمسة إلغاء تحديد، مش نسخ
-            } else {
-                // قراءة الحافظة ممنوعة (أندرويد ١٠+) → ناخد النص المحدد نفسه
+            if (c.isNotEmpty() && c != lastSeen) {
+                capture(c)
+            } else if (!r.allowed) {
                 capture(pending)
             }
         }
     }
 
-    /** دوس «نسخ» من قايمة النص: نجرب الحافظة الأول وإلا ناخد آخر نص محدد. */
+    /** دوس «نسخ / نسخ الكل / Copy / نسخ النص»: نجرب الحافظة الأول وإلا ناخد آخر نص محدد. */
     private fun handleClick(e: AccessibilityEvent) {
         val label = (eventText(e) + " " + (e.contentDescription?.toString().orEmpty())).lowercase()
         if (!label.contains("نسخ") && !label.contains("copy")) return
+        ClipAccess.recordDiag(this, "دوس نسخ", lastPkg, "نص الزرار: " + label.take(30))
         handler.postDelayed({
             try {
                 if (!ClipPrefs.instantAccess(this)) return@postDelayed
                 val pending = selText
-                val clip = ClipStore.readClipboard(this)
-                val c = clip?.trim().orEmpty()
+                val r = readClip("بعد دوس نسخ", log = true)
+                val c = r.text?.trim().orEmpty()
                 val text = when {
                     c.isNotEmpty() && c != lastSeen -> c
                     !pending.isNullOrEmpty() -> pending
@@ -1016,20 +1260,10 @@ class ClipAccessibilityService : AccessibilityService() {
                     else -> ""
                 }
                 selText = null
-                if (text.isNotEmpty()) capture(text)
+                if (text.isNotEmpty() && text != lastSeen) capture(text)
             } catch (_: Throwable) {
             }
-        }, 200L)
-    }
-
-    private fun checkClipboard() {
-        try {
-            if (!ClipPrefs.instantAccess(this)) return
-            val text = ClipStore.readClipboard(this)?.trim().orEmpty()
-            if (text.isEmpty() || text == lastSeen) return
-            capture(text)
-        } catch (e: Throwable) {
-        }
+        }, 250L)
     }
 
     /** تسجيل النص فورًا + إشعار «📋 اتسجل» (مع «حفظ» و«تراجع»). */
@@ -1049,13 +1283,19 @@ class ClipAccessibilityService : AccessibilityService() {
         lastCaptureAt = now
         lastSeen = text
         val e = ClipStore.add(this, text) ?: return
+        ClipAccess.setLastCaptured(this, text)
+        ClipAccess.recordDiag(this, "اتسجل نص", lastPkg, "✓ " + text.take(48).replace("\n", " "))
         ClipNotif.showSaved(this, e)
     }
 
     override fun onInterrupt() {}
 
     override fun onDestroy() {
-        handler.removeCallbacks(checkTask)
+        runCatching {
+            clipListener?.let { owner -> clipManager?.removePrimaryClipChangedListener(owner) }
+        }
+        clipListener = null
+        handler.removeCallbacksAndMessages(null)
         ClipAccess.markService(false, this)
         super.onDestroy()
     }
@@ -1190,6 +1430,98 @@ fun ClipAccessHelpDialog(onDismiss: () -> Unit) {
             }) { Text("Open accessibility settings") }
         },
         dismissButton = {
+            TextButton(onClick = onDismiss) { Text("تم") }
+        }
+    )
+}
+
+
+/** ٥٫٤٣: شاشة «تشخيص الحافظة» — آخر ١٠ أحداث + حالة الخدمة + آخر نص اتسجل + «نسخ تجريبي». */
+@Composable
+fun ClipDiagDialog(onDismiss: () -> Unit) {
+
+    val context = LocalContext.current
+    var events by remember { mutableStateOf(ClipAccess.diag(context)) }
+    var lastCaptured by remember { mutableStateOf(ClipAccess.lastCaptured(context)) }
+    var enabled by remember { mutableStateOf(ClipAccess.enabled(context)) }
+    var connected by remember { mutableStateOf(ClipAccess.serviceConnected(context)) }
+    var lastTest by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            events = ClipAccess.diag(context)
+            lastCaptured = ClipAccess.lastCaptured(context)
+            enabled = ClipAccess.enabled(context)
+            connected = ClipAccess.serviceConnected(context)
+            delay(600)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("ⓘ تشخيص الحافظة") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                val alive = enabled && connected
+                Text(
+                    when {
+                        alive -> "🟢 الخدمة مفعّلة ومتصلة ✓"
+                        enabled -> "🟠 الخدمة مفعّلة بس مش متصلة — جرّب «إعادة تشغيل الخدمة»"
+                        else -> "🔴 الخدمة غير مفعّلة — شغّلها من إعدادات إمكانية الوصول"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (alive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "آخر نص اتسجل: " + (if (lastCaptured.isBlank()) "— لسه مفيش" else lastCaptured.take(80)),
+                    style = MaterialTheme.typography.labelSmall
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = {
+                        val rnd = "اختبار الحافظة " + (100000 + (Math.random() * 899999).toInt())
+                        ClipStore.copyForTest(context, rnd)
+                        lastTest = rnd
+                        ToastCompat.show(context, "اتنسخ: $rnd — شوف لو اتسجل تحت")
+                    }) { Text("📋 نسخ تجريبي") }
+                    TextButton(onClick = {
+                        ClipAccess.clearDiag(context)
+                        events = emptyList()
+                        lastCaptured = ""
+                    }) { Text("🗑 مسح السجل") }
+                }
+                if (lastTest.isNotEmpty()) {
+                    Text(
+                        "آخر اختبار: «$lastTest» — لو ظهر في «آخر نص اتسجل» فوق تبقى الخدمة شغالة.",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("آخر ${events.size} أحداث (الأحدث فوق):", style = MaterialTheme.typography.labelMedium)
+                if (events.isEmpty()) {
+                    Text(
+                        "لسه مفيش أحداث — شغّل الخدمة من إعدادات إمكانية الوصول وارجع هنا.",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                for (ev in events) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "• ${Tools.stamp(ev.time)} • ${ev.type}" +
+                            (if (ev.pkg.isNotBlank()) " • ${ev.pkg}" else "") +
+                            "\n   ${ev.read}",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "«نسخ تجريبي» بينسخ نص عشوائي للحافظة — لو الخدمة مفعّلة ومتصلة المفروض يظهر في آخر نص اتسجل خلال ثانية، ولو منفعش يبان في الأحداث فوق إن القراءة رمت خطأ.",
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+        },
+        confirmButton = {
             TextButton(onClick = onDismiss) { Text("تم") }
         }
     )
