@@ -1,0 +1,23 @@
+name: apply 545b patch
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          rm -rf /tmp/p && mkdir -p /tmp/p
+          gh release download p545-patch -R "${{ github.repository }}" -p 'p545c.patch' -D /tmp/p
+          git apply --whitespace=nowarn /tmp/p/p545c.patch
+          git add -A
+          git -c user.name='daftari-bot' -c user.email='daftari-bot@users.noreply.github.com' commit -m "daftari 5.45: fix method.xml + next-word suggestion bar with local n-gram learning + settings"
+          git push origin HEAD:main
