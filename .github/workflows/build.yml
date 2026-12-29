@@ -1,4 +1,4 @@
-name: Build Daftari 5.43 APK
+name: Build Daftari 5.44 APK
 
 on:
   workflow_dispatch:
@@ -42,7 +42,7 @@ jobs:
           rm -rf keystore
           git add -A
           if git diff --cached --quiet; then echo "source already committed"; exit 0; fi
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.43) [skip ci]"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.44) [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME:-main}"
 
       - name: Set up JDK 17
@@ -107,20 +107,20 @@ jobs:
           echo "clean: PDFBox resources are packaged"
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/daftari-5.43-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/daftari-5.44-debug.apk
 
-      - name: Ensure release v5.43-app
+      - name: Ensure release v5.44-app
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view v5.43-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.43-app -R "${{ github.repository }}" --title "Daftari 5.43" --notes "Daftari 5.43 (versionCode 58)"
+          gh release view v5.44-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.44-app -R "${{ github.repository }}" --title "Daftari 5.44" --notes "Daftari 5.44 (versionCode 59)"
 
-      - name: Upload APK to release v5.43-app
+      - name: Upload APK to release v5.44-app
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          ls -la app/build/outputs/apk/debug/daftari-5.43-debug.apk
-          sha256sum app/build/outputs/apk/debug/daftari-5.43-debug.apk
-          gh release upload v5.43-app app/build/outputs/apk/debug/daftari-5.43-debug.apk -R "${{ github.repository }}" --clobber
-          gh release upload v5.43-app build-info.txt -R "${{ github.repository }}" --clobber
+          ls -la app/build/outputs/apk/debug/daftari-5.44-debug.apk
+          sha256sum app/build/outputs/apk/debug/daftari-5.44-debug.apk
+          gh release upload v5.44-app app/build/outputs/apk/debug/daftari-5.44-debug.apk -R "${{ github.repository }}" --clobber
+          gh release upload v5.44-app build-info.txt -R "${{ github.repository }}" --clobber
