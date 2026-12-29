@@ -1,0 +1,36 @@
+name: Fix 5.46.1 settings string
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Repair SettingsScreen card string
+        run: |
+          set -e
+          python3 - <<'PY'
+          import io
+          p = 'app/src/main/java/com/daftari/app/SettingsScreen.kt'
+          s = io.open(p, encoding='utf-8').read()
+          bad = '\u062a\u0639\u0644\u064a\u0642.",\n                    "\u2022 '
+          good = '\u062a\u0639\u0644\u064a\u0642.\\n\u2022 '
+          if bad in s:
+              s = s.replace(bad, good, 1)
+              io.open(p, 'w', encoding='utf-8').write(s)
+              print('repaired settings string')
+          else:
+              print('nothing to repair')
+          PY
+      - name: Commit fix
+        run: |
+          set -e
+          rm -rf keystore
+          git add -A
+          if git diff --cached --quiet; then echo "no change"; exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Fix 5.46.1 settings card string [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME:-main}"
