@@ -53,7 +53,8 @@ import java.util.zip.ZipInputStream
  * بتنسخه تلقائي في «حافظة النصوص». وفيه: عربي (زي كيبورد سامسونج) + إنجليزي +
  * فرنسي بزر 🌐، صف أرقام ثابت، لوحة رموز كاملة، شريط أدوات (☰ / تحديد الكل /
  * نسخ / لصق / 📋 / 🎤 / ✖ مسح الكل)، وكتابة بالصوت (خدمة الصوت في الموبايل،
- * ولموديل Vosk المحلي لو الموديل الأوفلاين محمّل).
+ * ولموديل Vosk المحلي لو الموديل الأوفلاين محمّل)، وشريط اقتراحات (الكلمة
+ * التالية + إكمال الكلمة الحالية) بيتعلّم من كتاباته ويشتغل محلي بالكامل.
  */
 object KbPrefs {
 
@@ -86,6 +87,13 @@ object KbPrefs {
         "small" -> 0.85f
         "large" -> 1.15f
         else -> 1.0f
+    }
+
+    /** شريط الاقتراحات (الكلمة التالية + إكمال الكلمة) — افتراضيًا ظاهر. */
+    fun suggestOn(ctx: Context): Boolean = sp(ctx).getBoolean("kb_suggest", true)
+
+    fun setSuggestOn(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("kb_suggest", v).apply()
     }
 
     /** هل الكيبورد مفعّل في إعدادات النظام؟ */
@@ -291,6 +299,248 @@ object KbModel {
     }
 }
 
+/**
+ * ٥٫٤٥: تعلّم الاقتراحات محليًا — سجل n-gram (كلمة / ثنائي / ثلاثي) في ملف لكل لغة
+ * جوه files/kb_lm/ (ar.tsv / en.tsv / fr.tsv). كل كلمة بتتكتب بتحرّك عدّادها،
+ * والاقتراحات بتظهر ٣ كلمات تالية مرتبة بالتكرار + إكمال الكلمة الحالية من نفس القاموس.
+ * كل حاجة على الجهاز ومن غير إنترنت، وبيتسجّل على ملف بعد كل شوية كتابة.
+ */
+object KbLearn {
+
+    data class Sug(val word: String, val complete: Boolean)
+
+    private class LangData {
+        val uni = HashMap<String, Int>()
+        val bi = HashMap<String, HashMap<String, Int>>()
+        val tri = HashMap<String, HashMap<String, Int>>()
+    }
+
+    private val lock = Any()
+    private val cache = HashMap<String, LangData>()
+    private val recent = HashMap<String, ArrayList<String>>()
+    private val dirty = HashSet<String>()
+    private var updates = 0
+
+    private val LATIN = Regex("[A-Za-zÀ-ÿ]")
+    private val AR_DIACRITICS = "\u064B\u064C\u064D\u064E\u064F\u0650\u0651\u0652"
+
+    private fun dir(ctx: Context): File = File(ctx.applicationContext.filesDir, "kb_lm").apply { mkdirs() }
+
+    private fun file(ctx: Context, lang: String): File = File(dir(ctx), "$lang.tsv")
+
+    private fun load(ctx: Context, lang: String): LangData {
+        val d = LangData()
+        val f = file(ctx, lang)
+        if (!f.exists()) return d
+        runCatching {
+            f.forEachLine { line ->
+                if (line.isBlank()) return@forEachLine
+                val p = line.split('\t')
+                when {
+                    p.size >= 3 && p[0] == "u" -> {
+                        val c = p[2].toIntOrNull() ?: return@forEachLine
+                        if (p[1].isNotEmpty() && c > 0) d.uni[p[1]] = c
+                    }
+                    p.size >= 4 && p[0] == "b" -> {
+                        val c = p[3].toIntOrNull() ?: return@forEachLine
+                        if (p[1].isNotEmpty() && p[2].isNotEmpty() && c > 0) {
+                            d.bi.getOrPut(p[1]) { HashMap() }[p[2]] = c
+                        }
+                    }
+                    p.size >= 5 && p[0] == "t" -> {
+                        val c = p[4].toIntOrNull() ?: return@forEachLine
+                        if (p[1].isNotEmpty() && p[2].isNotEmpty() && p[3].isNotEmpty() && c > 0) {
+                            d.tri.getOrPut(p[1] + " " + p[2]) { HashMap() }[p[3]] = c
+                        }
+                    }
+                }
+            }
+        }
+        return d
+    }
+
+    private fun data(ctx: Context, lang: String): LangData =
+        cache.getOrPut(lang) { load(ctx, lang) }
+
+    /** تنضيف الكلمة قبل التخزين: بدون مسافات، بدون أرقام لوحدها، والحروف اللاتينية صغيرة. */
+    fun cleanWord(raw: String): String {
+        val w = raw.trim().take(30)
+        if (w.isEmpty()) return ""
+        if (w.all { it.isDigit() }) return ""
+        return if (LATIN.containsMatchIn(w)) w.lowercase() else w
+    }
+
+    /** تطبيع للمقارنة فقط (مش للتخزين): عربي بدون تشكيل وألف/هاء/ياء موحّدة، ولاتيني صغير. */
+    fun norm(lang: String, w: String): String {
+        var s = if (lang == "ar") w else w.lowercase()
+        if (lang == "ar") {
+            s = s.replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا')
+                .replace('ة', 'ه').replace('ى', 'ي')
+            val sb = StringBuilder()
+            for (ch in s) {
+                if (ch == 'ـ' || AR_DIACRITICS.indexOf(ch) >= 0) continue
+                sb.append(ch)
+            }
+            s = sb.toString()
+        }
+        return s
+    }
+
+    fun learnWord(ctx: Context, lang: String, rawWord: String) {
+        val w = cleanWord(rawWord)
+        if (w.isEmpty()) return
+        synchronized(lock) {
+            val d = data(ctx, lang)
+            d.uni[w] = (d.uni[w] ?: 0) + 1
+            val rec = recent.getOrPut(lang) { ArrayList() }
+            val last = rec.lastOrNull()
+            if (last != null) {
+                val m = d.bi.getOrPut(last) { HashMap() }
+                m[w] = (m[w] ?: 0) + 1
+            }
+            if (rec.size >= 2) {
+                val k = rec[rec.size - 2] + " " + rec[rec.size - 1]
+                val m = d.tri.getOrPut(k) { HashMap() }
+                m[w] = (m[w] ?: 0) + 1
+            }
+            rec.add(w)
+            while (rec.size > 4) rec.removeAt(0)
+            dirty.add(lang)
+            updates++
+            prune(d)
+        }
+    }
+
+    private fun prune(d: LangData) {
+        if (d.uni.size > 20000) {
+            val keep = d.uni.entries.sortedByDescending { it.value }.take(12000)
+            d.uni.clear()
+            keep.forEach { d.uni[it.key] = it.value }
+        }
+        val biTotal = d.bi.values.sumOf { it.size }
+        if (biTotal > 40000) {
+            val all = ArrayList<Triple<String, String, Int>>()
+            for ((a, m) in d.bi) for ((b, c) in m) all.add(Triple(a, b, c))
+            val keep = all.sortedByDescending { it.third }.take(all.size * 3 / 4)
+            d.bi.clear()
+            for ((a, b, c) in keep) d.bi.getOrPut(a) { HashMap() }[b] = c
+        }
+        val triTotal = d.tri.values.sumOf { it.size }
+        if (triTotal > 40000) {
+            val all = ArrayList<Triple<String, String, Int>>()
+            for ((a, m) in d.tri) for ((b, c) in m) all.add(Triple(a, b, c))
+            val keep = all.sortedByDescending { it.third }.take(all.size * 3 / 4)
+            d.tri.clear()
+            for ((a, b, c) in keep) d.tri.getOrPut(a) { HashMap() }[b] = c
+        }
+    }
+
+    /** حفظ الملفات في الخلفية — بيتنادى بعد كل شوية كلمات، وكمان لما الكيبورد يتقفل. */
+    fun maybeFlush(ctx: Context) {
+        val should = synchronized(lock) { updates >= 10 }
+        if (!should) return
+        synchronized(lock) { updates = 0 }
+        flush(ctx)
+    }
+
+    fun flush(ctx: Context) {
+        val snapshot = HashMap<String, String>()
+        synchronized(lock) {
+            if (dirty.isEmpty()) return
+            for (lang in dirty) {
+                val d = cache[lang] ?: continue
+                val sb = StringBuilder()
+                for ((w, c) in d.uni) sb.append("u\t").append(w).append('\t').append(c).append('\n')
+                for ((a, m) in d.bi) for ((b, c) in m) {
+                    sb.append("b\t").append(a).append('\t').append(b).append('\t').append(c).append('\n')
+                }
+                for ((k, m) in d.tri) {
+                    val p = k.split(' ')
+                    if (p.size != 2) continue
+                    for ((w, c) in m) {
+                        sb.append("t\t").append(p[0]).append('\t').append(p[1]).append('\t')
+                            .append(w).append('\t').append(c).append('\n')
+                    }
+                }
+                snapshot[lang] = sb.toString()
+            }
+            dirty.clear()
+        }
+        val app = ctx.applicationContext
+        Thread {
+            for ((lang, text) in snapshot) {
+                runCatching {
+                    val f = file(app, lang)
+                    val tmp = File(f.parentFile, f.name + ".tmp")
+                    tmp.writeText(text)
+                    if (f.exists()) f.delete()
+                    tmp.renameTo(f)
+                }
+            }
+        }.start()
+    }
+
+    fun clearAll(ctx: Context) {
+        synchronized(lock) {
+            cache.clear()
+            recent.clear()
+            dirty.clear()
+            updates = 0
+        }
+        runCatching {
+            dir(ctx).listFiles()?.forEach { it.delete() }
+        }
+    }
+
+    /**
+     * الاقتراحات: إكمال الكلمة الحالية (لو فيه كلمة بتتكتب) + ٣ كلمات تالية بالتكرار
+     * حسب آخر كلمة أو آخر كلمتين (bigram / trigram).
+     */
+    fun suggest(ctx: Context, lang: String, rawTokens: List<String>, current: String): List<Sug> {
+        val out = ArrayList<Sug>()
+        val seen = HashSet<String>()
+        val tokens = rawTokens.map { cleanWord(it) }.filter { it.isNotEmpty() }
+        synchronized(lock) {
+            val d = data(ctx, lang)
+            if (current.isNotEmpty()) {
+                val nc = norm(lang, current)
+                val cands = d.uni.entries.asSequence()
+                    .filter { it.key.length > current.length && norm(lang, it.key).startsWith(nc) }
+                    .sortedByDescending { it.value }
+                    .map { it.key }
+                    .take(10)
+                    .toList()
+                for (c in cands) {
+                    if (out.size >= 3) break
+                    if (seen.add(norm(lang, c))) out.add(Sug(c, true))
+                }
+            }
+            if (out.size < 3) {
+                val next = HashMap<String, Int>()
+                val nc = if (current.isEmpty()) "" else norm(lang, current)
+                if (tokens.size >= 2) {
+                    val key = tokens[tokens.size - 2] + " " + tokens[tokens.size - 1]
+                    d.tri[key]?.forEach { (w, c) ->
+                        if (w != current && norm(lang, w) != nc) next[w] = (next[w] ?: 0) + c * 4
+                    }
+                }
+                if (tokens.isNotEmpty()) {
+                    val last = tokens.last()
+                    d.bi[last]?.forEach { (w, c) ->
+                        if (w != current && norm(lang, w) != nc) next[w] = (next[w] ?: 0) + c
+                    }
+                }
+                val ranked = next.entries.sortedByDescending { it.value }.map { it.key }
+                for (w in ranked) {
+                    if (out.size >= 3) break
+                    if (seen.add(norm(lang, w))) out.add(Sug(w, false))
+                }
+            }
+        }
+        return out
+    }
+}
+
 /** ٥٫٤٥: خدمة كيبورد دفتري. */
 class DaftariKeyboardService : InputMethodService() {
 
@@ -303,6 +553,13 @@ class DaftariKeyboardService : InputMethodService() {
     private var toolbarRow: LinearLayout? = null
     private var keysArea: LinearLayout? = null
     private var voiceButton: TextView? = null
+
+    // شريط الاقتراحات
+    private var sugRow: LinearLayout? = null
+    private val sugViews = ArrayList<TextView>()
+    private var sugList: List<KbLearn.Sug> = emptyList()
+    private var lastLearnedWord = ""
+    private var lastLearnedPos = -1
 
     private val handler = Handler(Looper.getMainLooper())
     private var repeatRunnable: Runnable? = null
@@ -342,6 +599,7 @@ class DaftariKeyboardService : InputMethodService() {
 
     override fun onDestroy() {
         stopVoiceInternal()
+        runCatching { KbLearn.flush(this) }
         runCatching { cm?.removePrimaryClipChangedListener(clipListener) }
         cm = null
         super.onDestroy()
@@ -369,9 +627,22 @@ class DaftariKeyboardService : InputMethodService() {
         page = "letters"
         shift = false
         val scale = KbPrefs.sizeScale(this)
-        val col = FixedColumn(this, px(236f * scale))
+        val suggestOn = KbPrefs.suggestOn(this)
+        val baseDp = if (suggestOn) 262f else 236f
+        val col = FixedColumn(this, px(baseDp * scale))
         col.setBackgroundColor(bgColor)
         col.setPadding(px(1.5f), px(2.5f), px(1.5f), px(2.5f))
+
+        sugViews.clear()
+        sugList = emptyList()
+        if (suggestOn) {
+            sugRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+            }
+            col.addView(sugRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(25f * scale)))
+            buildSuggestBar(scale)
+        }
 
         toolbarRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -394,6 +665,8 @@ class DaftariKeyboardService : InputMethodService() {
         super.onStartInputView(info, restarting)
         page = "letters"
         shift = false
+        lastLearnedWord = ""
+        lastLearnedPos = -1
         val action = (info?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
         enterLabel = when (action) {
             EditorInfo.IME_ACTION_SEARCH -> "بحث"
@@ -411,12 +684,133 @@ class DaftariKeyboardService : InputMethodService() {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         stopVoiceInternal()
+        runCatching { KbLearn.flush(this) }
         super.onFinishInputView(finishingInput)
     }
 
     override fun onFinishInput() {
         stopVoiceInternal()
+        runCatching { KbLearn.flush(this) }
         super.onFinishInput()
+    }
+
+    // ------------------------------------------------ شريط الاقتراحات
+    private fun buildSuggestBar(scale: Float) {
+        val row = sugRow ?: return
+        row.removeAllViews()
+        sugViews.clear()
+        val h = px(23f * scale)
+        val baseSp = 13f * scale
+        for (i in 0 until 3) {
+            val tv = TextView(this)
+            tv.gravity = Gravity.CENTER
+            tv.setTextColor(textColor)
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp)
+            tv.isSingleLine = true
+            tv.maxLines = 1
+            tv.ellipsize = android.text.TextUtils.TruncateAt.END
+            tv.includeFontPadding = false
+            tv.setPadding(px(3f), 0, px(3f), 0)
+            val bg = GradientDrawable().apply {
+                cornerRadius = px(6f).toFloat()
+                setColor(keyColor)
+            }
+            tv.background = RippleDrawable(ColorStateList.valueOf(0x332F6FED), bg, null)
+            tv.setOnClickListener {
+                val idx = i
+                if (idx < sugList.size) applySuggestion(sugList[idx])
+            }
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            val m = px(1.2f)
+            lp.setMargins(m, m, m, m)
+            row.addView(tv, lp)
+            sugViews.add(tv)
+        }
+    }
+
+    private fun showSuggestions(list: List<KbLearn.Sug>) {
+        sugList = list
+        for (i in sugViews.indices) {
+            val tv = sugViews[i]
+            val s = list.getOrNull(i)
+            tv.text = s?.word ?: ""
+            tv.isClickable = s != null
+        }
+    }
+
+    private val wordRegex = Regex("[\\p{L}\\p{M}\\u0640'’]+")
+
+    private fun applySuggestion(s: KbLearn.Sug) {
+        val ic = currentInputConnection ?: return
+        if (s.complete) {
+            val before = textBeforeCursor(ic)
+            val matches = wordRegex.findAll(before.takeLast(80)).toList()
+            val last = matches.lastOrNull()
+            val cur = if (last != null && last.range.last == before.length - 1) last.value else ""
+            if (cur.isNotEmpty()) ic.deleteSurroundingText(cur.length, 0)
+        }
+        ic.commitText(s.word + " ", 1)
+        learnFromField()
+        refreshSuggestions()
+    }
+
+    private fun textBeforeCursor(ic: android.view.inputmethod.InputConnection): String {
+        val et = runCatching { ic.getExtractedText(ExtractedTextRequest(), 0) }.getOrNull() ?: return ""
+        val t = et.text?.toString() ?: return ""
+        val sel = et.selectionStart.coerceIn(0, t.length)
+        return t.substring(0, sel)
+    }
+
+    /** يعلّم آخر كلمة اتكتبت في الخانة (بيتسجّل في سجل n-gram للغة الحالية). */
+    private fun learnFromField() {
+        val ic = currentInputConnection ?: return
+        val et = runCatching { ic.getExtractedText(ExtractedTextRequest(), 0) }.getOrNull() ?: return
+        val t = et.text?.toString() ?: return
+        val sel = et.selectionStart.coerceIn(0, t.length)
+        val before = t.substring(0, sel)
+        val matches = wordRegex.findAll(before.takeLast(400)).toList()
+        val last = matches.lastOrNull()?.value ?: return
+        if (last == lastLearnedWord && sel == lastLearnedPos) return
+        lastLearnedWord = last
+        lastLearnedPos = sel
+        KbLearn.learnWord(this, lang, last)
+        KbLearn.maybeFlush(this)
+    }
+
+    private fun refreshSuggestions() {
+        if (sugRow == null) return
+        if (!KbPrefs.suggestOn(this) || page != "letters") {
+            showSuggestions(emptyList())
+            return
+        }
+        val ic = currentInputConnection
+        if (ic == null) {
+            showSuggestions(emptyList())
+            return
+        }
+        val et = runCatching { ic.getExtractedText(ExtractedTextRequest(), 0) }.getOrNull()
+        val t = et?.text?.toString()
+        if (et == null || t == null) {
+            showSuggestions(emptyList())
+            return
+        }
+        val sel = et.selectionStart.coerceIn(0, t.length)
+        val tail = t.substring(maxOf(0, sel - 400), sel)
+        val matches = wordRegex.findAll(tail).toList()
+        var current = ""
+        var tokens: List<String> = emptyList()
+        if (matches.isNotEmpty()) {
+            val all = matches.map { it.value }
+            val last = matches.last()
+            if (last.range.last == tail.length - 1) {
+                current = last.value
+                tokens = all.dropLast(1)
+            } else {
+                tokens = all
+            }
+        }
+        val sug = KbLearn.suggest(this, lang, tokens.takeLast(3), current)
+        showSuggestions(sug)
     }
 
     // ------------------------------------------------ شريط الأدوات
@@ -557,7 +951,7 @@ class DaftariKeyboardService : InputMethodService() {
                 for ((idx, r) in rows.withIndex()) {
                     if (idx == 2) {
                         val specs = ArrayList<KeySpec>()
-                        specs.add(KeySpec(if (shift) "⇧" else "⇧", weight = 1.35f, special = true, action = { toggleShift() }))
+                        specs.add(KeySpec("⇧", weight = 1.35f, special = true, action = { toggleShift() }))
                         for (c in r) {
                             val out = displayChar(c)
                             specs.add(KeySpec(out, weight = 1f))
@@ -579,6 +973,7 @@ class DaftariKeyboardService : InputMethodService() {
                 buildRow(area, lettersBottomRow(), 1.12f, specialSp)
             }
         }
+        refreshSuggestions()
     }
 
     private fun displayChar(c: String): String {
@@ -682,6 +1077,11 @@ class DaftariKeyboardService : InputMethodService() {
     }
 
     // ------------------------------------------------ الكتابة
+    private fun isWordChar(text: String): Boolean =
+        text.isNotEmpty() && langWordChar.matches(text)
+
+    private val langWordChar = Regex("[\\p{L}\\p{M}\\u0640'’]")
+
     private fun commitKey(text: String) {
         val ic = currentInputConnection ?: return
         ic.commitText(text, 1)
@@ -689,6 +1089,11 @@ class DaftariKeyboardService : InputMethodService() {
             shift = false
             renderKeys()
         }
+        if (!isWordChar(text)) {
+            // مسافة أو ترقيم أو إدخال: الكلمة اللي قبلها اكتملت — علّمها
+            learnFromField()
+        }
+        refreshSuggestions()
     }
 
     private fun toggleShift() {
@@ -701,6 +1106,7 @@ class DaftariKeyboardService : InputMethodService() {
         val et = runCatching { ic.getExtractedText(ExtractedTextRequest(), 0) }.getOrNull()
         if (et != null && et.selectionEnd > et.selectionStart) ic.commitText("", 1)
         else ic.deleteSurroundingText(1, 0)
+        refreshSuggestions()
     }
 
     private fun doEnter() {
@@ -711,6 +1117,8 @@ class DaftariKeyboardService : InputMethodService() {
         } else {
             sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
         }
+        learnFromField()
+        refreshSuggestions()
     }
 
     private fun cycleLang() {
@@ -771,6 +1179,8 @@ class DaftariKeyboardService : InputMethodService() {
             return
         }
         ic.commitText(text, 1)
+        learnFromField()
+        refreshSuggestions()
     }
 
     private fun clearAll() {
@@ -788,6 +1198,7 @@ class DaftariKeyboardService : InputMethodService() {
             runCatching { ic.performContextMenuAction(android.R.id.selectAll) }
             ic.commitText("", 1)
         }
+        refreshSuggestions()
     }
 
     private fun openClipboardScreen() {
@@ -907,6 +1318,10 @@ class DaftariKeyboardService : InputMethodService() {
                 if (clean.isNotEmpty()) ic.commitText("$clean ", 1)
             }
             voiceLastPartial = ""
+            if (clean.isNotEmpty()) {
+                learnFromField()
+                refreshSuggestions()
+            }
         }
     }
 
@@ -921,32 +1336,35 @@ class DaftariKeyboardService : InputMethodService() {
         val t = Thread {
             var model: Model? = null
             var rec: Recognizer? = null
-            var ar: AudioRecord? = null
+            var audioRec: AudioRecord? = null
             try {
-                model = Model(modelDir.absolutePath)
-                rec = Recognizer(model, 16000f)
+                val loadedModel = Model(modelDir.absolutePath)
+                model = loadedModel
+                val recognizer = Recognizer(loadedModel, 16000f)
+                rec = recognizer
                 val minBuf = AudioRecord.getMinBufferSize(
                     16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
                 )
                 val bufSize = if (minBuf > 0) maxOf(minBuf * 2, 8192) else 8192
-                ar = AudioRecord(
+                val record = AudioRecord(
                     MediaRecorder.AudioSource.VOICE_RECOGNITION,
                     16000,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
                     bufSize
                 )
-                if (ar.state != AudioRecord.STATE_INITIALIZED) {
+                audioRec = record
+                if (record.state != AudioRecord.STATE_INITIALIZED) {
                     handler.post { ToastCompat.show(app, "مش قادر أفتح المايك", true) }
                 } else {
-                    voiceRecord = ar
-                    ar.startRecording()
+                    voiceRecord = record
+                    record.startRecording()
                     val buf = ByteArray(4096)
                     while (!voiceStop) {
-                        val n = ar.read(buf, 0, buf.size)
+                        val n = record.read(buf, 0, buf.size)
                         if (n > 0) {
-                            val ended = rec.acceptWaveForm(buf, n)
-                            val raw = if (ended) rec.result else rec.partialResult
+                            val ended = recognizer.acceptWaveForm(buf, n)
+                            val raw = if (ended) recognizer.result else recognizer.partialResult
                             val text = parseVoskField(raw, if (ended) "text" else "partial")
                             if (ended) {
                                 if (text.isNotEmpty()) commitVoiceFinal(text)
@@ -956,15 +1374,15 @@ class DaftariKeyboardService : InputMethodService() {
                             }
                         }
                     }
-                    val fin = rec.finalResult
+                    val fin = recognizer.finalResult
                     commitVoiceFinal(parseVoskField(fin, "text"))
                 }
             } catch (e: Throwable) {
                 handler.post { ToastCompat.show(app, "الكتابة بالصوت وقفت — جرّب تاني", true) }
             } finally {
                 runCatching {
-                    ar?.stop()
-                    ar?.release()
+                    audioRec?.stop()
+                    audioRec?.release()
                 }
                 runCatching { rec?.close() }
                 runCatching { model?.close() }
