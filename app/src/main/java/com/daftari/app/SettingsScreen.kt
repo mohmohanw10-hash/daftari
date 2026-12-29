@@ -2952,6 +2952,159 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
             )
         }
 
+        // ------------------------------------------------ ٥٫٤٥: الجديد
+        SettingsCard(query = q, title = "٥٫٤٥: الجديد") {
+            Text(
+                "• كيبورد دفتري: كيبورد خفيف جوه التطبيق بيشتغل بس وهو ظاهر — عربي بترتيب كيبورد سامسونج + إنجليزي + فرنسي بزر 🌐، وزر ⇧ في العربي بيفتح التشكيل، صف أرقام ثابت، ولوحة رموز كاملة.\n" +
+                    "• شريط أدوات فوق: ☰ قايمة، «تحديد الكل»، «نسخ»، «لصق»، 📋 (تفتح حافظة النصوص)، 🎤 (كتابة بالصوت)، و«✖ مسح الكل».\n" +
+                    "• الكتابة بالصوت باللغات التلاتة: من خدمة الصوت في الموبايل (أوفلاين لو متاح وأونلاين لو محتاج)، أو بموديل Vosk أوفلاين — موديل العربية الصغير (~٩٩٫٥ ميجا) تنزيل اختياري من الإعدادات، والإنجليزي (~٤٠ ميجا) والفرنسي (~٤١ ميجا) اختياريين برضه.\n" +
+                    "• مزامنة الحافظة: طول ما «كيبورد دفتري» هو الكيبورد الافتراضي، أي نص بتنسخه في أي تطبيق بيتسجّل تلقائي في «حافظة النصوص» — من غير خدمة إمكانية الوصول.\n" +
+                    "• الطول ~تلتين كيبورد سامسونج، وفيه إعداد للحجم (صغير/متوسط/كبير) وللغة البداية في كارت «كيبورد دفتري».",
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+
+        // ------------------------------------------------ كيبورد دفتري
+        SettingsCard(query = q, title = "كيبورد دفتري") {
+            var kbEnabled by remember { mutableStateOf(KbPrefs.enabled(context)) }
+            var kbCurrent by remember { mutableStateOf(KbPrefs.isCurrent(context)) }
+            var kbSize by remember { mutableStateOf(KbPrefs.height(context)) }
+            var kbLang by remember { mutableStateOf(KbPrefs.lang(context)) }
+            var kbTick by remember { mutableStateOf(0) }
+            var micOk by remember {
+                mutableStateOf(
+                    androidx.core.content.ContextCompat.checkSelfPermission(
+                        context, android.Manifest.permission.RECORD_AUDIO
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                )
+            }
+            val micAsk = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { g ->
+                micOk = g
+                ToastCompat.show(
+                    context,
+                    if (g) "المايك مسموح ✓" else "المايك لسه مش مسموح — اسمحه من إعدادات الموبايل",
+                    !g
+                )
+            }
+            val modelReady: Map<String, Boolean> = remember(kbTick) {
+                KbModel.ALL.associate { it.code to KbModel.isReady(context, it.code) }
+            }
+            Text(
+                "كيبورد خفيف جوه دفتري بيشتغل بس وهو ظاهر على الشاشة — لو رجعت لكيبورد سامسونج كل حاجة زي ما كانت. " +
+                    "لو خليته الكيبورد الافتراضي، بيقرا أي نص تنسخه في أي تطبيق ويسجّله تلقائي في «حافظة النصوص».",
+                style = MaterialTheme.typography.labelSmall
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                when {
+                    kbCurrent -> "🟢 كيبورد دفتري هو الكيبورد الحالي ✓"
+                    kbEnabled -> "🟠 الكيبورد مفعّل بس مش مختار كافتراضي — اختاره من «اختيار الكيبورد»"
+                    else -> "🔴 الكيبورد لسه مش مفعّل — دوس «تفعيل الكيبورد» وعلّم على «كيبورد دفتري»"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (kbCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+            )
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                TextButton(onClick = {
+                    KbPrefs.openImeSettings(context)
+                    kbEnabled = KbPrefs.enabled(context)
+                    kbCurrent = KbPrefs.isCurrent(context)
+                }) { Text("تفعيل الكيبورد") }
+                TextButton(onClick = {
+                    KbPrefs.showPicker(context)
+                    kbEnabled = KbPrefs.enabled(context)
+                    kbCurrent = KbPrefs.isCurrent(context)
+                }) { Text("اختيار الكيبورد") }
+                TextButton(onClick = {
+                    kbEnabled = KbPrefs.enabled(context)
+                    kbCurrent = KbPrefs.isCurrent(context)
+                    kbTick = kbTick + 1
+                }) { Text("تحديث الحالة") }
+            }
+            Text("حجم الكيبورد (الافتراضي ~تلتين كيبورد سامسونج):", style = MaterialTheme.typography.labelMedium)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                for ((id, label) in listOf("small" to "صغير", "med" to "متوسط", "large" to "كبير")) {
+                    FilterChip(
+                        selected = kbSize == id,
+                        onClick = {
+                            kbSize = id
+                            KbPrefs.setHeight(context, id)
+                            settings.click()
+                            ToastCompat.show(context, "حجم الكيبورد اتغيّر — اقفل الكيبورد وافتحه تاني")
+                        },
+                        label = { Text(label) }
+                    )
+                }
+            }
+            Text("لغة الكيبورد لما يفتح:", style = MaterialTheme.typography.labelMedium)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                for ((id, label) in listOf("ar" to "العربية", "en" to "English", "fr" to "Français")) {
+                    FilterChip(
+                        selected = kbLang == id,
+                        onClick = {
+                            kbLang = id
+                            KbPrefs.setLang(context, id)
+                            settings.click()
+                        },
+                        label = { Text(label) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            SwitchRow("المايك مسموح للكتابة بالصوت", micOk) { on ->
+                if (on && !micOk) {
+                    micAsk.launch(android.Manifest.permission.RECORD_AUDIO)
+                } else if (!on) {
+                    ToastCompat.show(context, "للإلغاء: إعدادات الموبايل ← التطبيقات ← دفتري ← الأذونات", true)
+                }
+            }
+            Text(
+                "موديلات الكتابة بالصوت أوفلاين (اختيارية — تنزيل مرة واحدة وبعدها شغل بدون نت):",
+                style = MaterialTheme.typography.labelMedium
+            )
+            for (inf in KbModel.ALL) {
+                val ready = modelReady[inf.code] == true
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "${inf.title} — ${inf.mb} ميجا" + if (ready) " ✓ محمّل" else "",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    if (ready) {
+                        TextButton(onClick = {
+                            KbModel.delete(context, inf.code)
+                            kbTick = kbTick + 1
+                            ToastCompat.show(context, "اتمسح موديل ${inf.title}")
+                        }) { Text("حذف") }
+                    } else {
+                        TextButton(onClick = {
+                            KbModel.startDownload(context, inf.code)
+                            kbTick = kbTick + 1
+                        }) { Text("تنزيل") }
+                    }
+                }
+            }
+            Text(
+                "ملاحظات: الكيبورد ما بيستهلكش حاجة وهو مقفول، وبيشتغل بس وهو ظاهر. " +
+                    "الصوت العربي أوفلاين محتاج موديل العربية (~٩٩٫٥ ميجا Zip، وبعد الفك ~١٥٠–٢٠٠ ميجا على الجهاز)؛ الإنجليزي والفرنسي ~٤٠ ميجا لكل واحد. " +
+                    "من غير موديل، الكتابة بالصوت بتستخدم خدمة الصوت في الموبايل (ممكن تحتاج نت). " +
+                    "زر 📋 في الكيبورد بيفتح «حافظة النصوص». ولتعطيل الكيبورد: إعدادات الموبايل ← إدارة الكيبوردات ← شيل «كيبورد دفتري».",
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+
         // ------------------------------------------------ ٥٫٤٣: الجديد
         SettingsCard(query = q, title = "٥٫٤٣: الجديد") {
             Text(
@@ -3369,7 +3522,7 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
 
         SettingsCard(query = q, title = "عن دفتري") {
             Text(
-                "دفتري ٥٫٤٤ — محرر ملاحظات ومسجل صوتي وأدوات ومسبحة ومواقيت صلاة وأذان وقبلة وماسح مستندات، كله على جهازك من غير إنترنت.",
+                "دفتري ٥٫٤٥ — محرر ملاحظات ومسجل صوتي وأدوات ومسبحة ومواقيت صلاة وأذان وقبلة وماسح مستندات وكيبورد دفتري، كله على جهازك من غير إنترنت.",
                 style = MaterialTheme.typography.bodySmall
             )
             Spacer(Modifier.height(4.dp))
@@ -3523,6 +3676,8 @@ private val settingsKeywords = mapOf(
     "٥٫٤١: الجديد" to "٥٫٤١ جديد حافظة النصوص النصوص المنسوخة الحافظة نسخ نسخ تلقائي النسخ بضغطة عدد السطور المثبتة تثبيت الفقاعة ٥ في الصف توسيع أفقي ويدجت شريط الأدوات الإشعار مشاركة حفظ من الحافظة تراجع بحث حفظ فوري إمكانية الوصول Accessibility إشعار اتسجل",
     "حافظة النصوص" to "حافظة النصوص النصوص المنسوخة الحافظة حفظ تلقائي عند فتح دفتري تجاهل كلمات المرور أكواد التحقق كود تحقق OTP النسخ بضغطة عدد السطور المعروضة سطر نص كامل بحث تثبيت حذف تراجع مشاركة فولدر ملف حفظ تلقائي فوري إمكانية الوصول Accessibility تعليمات التفعيل إشعار اتسجل تشخيص الحافظة نسخ تجريبي إعادة تشغيل الخدمة فقاعة حافظة النصوص العائمة فقاعة عائمة نصف شفافة فوق التطبيقات تحديد متعدد تحديد الكل نسخ الكل حذف جماعي تثبيت جماعي مشاركة جماعية المختار عدّاد منع المكرر النص ده محفوظ قبل كده ٢٠dp",
     "فقاعة أدوات الملاحظة" to "فقاعة عائمة أدوات الملاحظة ملاحظة سحب تحريك أدوات تنسيق",
+    "كيبورد دفتري" to "كيبورد لوحة مفاتيح مفاتيح keyboard IME افتراضي مزامنة الحافظة عربي انجليزي فرنسي رموز صوت كتابة بالصوت أوفلاين تحميل موديل حجم صغير متوسط كبير تحديد الكل نسخ لصق مسح الكل حافظة النصوص تفعيل اختيار الكيبورد مايك تشكيل سامسونج تلتين",
+    "٥٫٤٥: الجديد" to "٥٫٤٥ جديد كيبورد لوحة مفاتيح حافظة النصوص مزامنة صوت موديل عربي أوفلاين",
     "عن دفتري" to "إصدار نسخة عن معلومات عن"
 )
 

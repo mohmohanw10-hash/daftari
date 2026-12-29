@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="com.daftari.app.MainActivity"
+    android:supportsSwitchingToNextInputMethod="true">
+    <subtype
+        android:label="العربية"
+        android:imeSubtypeLocale="ar"
+        android:imeSubtypeLanguageTag="ar"
+        android:imeSubtypeMode="keyboard" />
+    <subtype
+        android:label="English"
+        android:imeSubtypeLocale="en_US"
+        android:imeSubtypeLanguageTag="en-US"
+        android:imeSubtypeMode="keyboard" />
+    <subtype
+        android:label="Français"
+        android:imeSubtypeLocale="fr_FR"
+        android:imeSubtypeLanguageTag="fr-FR"
+        android:imeSubtypeMode="keyboard" />
+</input-method>

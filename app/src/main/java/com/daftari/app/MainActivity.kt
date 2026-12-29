@@ -190,6 +190,10 @@ class MainActivity : ComponentActivity() {
         if (intent.hasExtra(EXTRA_SUBTAB)) {
             sub = intent.getStringExtra(EXTRA_SUBTAB)
         }
+        // ٥٫٤٥: فتح الإعدادات من قايمة كيبورد دفتري
+        if (intent.getBooleanExtra(EXTRA_OPEN_SETTINGS, false)) {
+            settingsOpen = true
+        }
         // ٥٫٣٦: ويدجت «PDF من صور» — يفتح الأداة على طول
         if (intent.getBooleanExtra(EXTRA_IMAGES_PDF, false)) {
             tab = TAB_TOOLS
@@ -510,6 +514,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_PDF_LAST = "pdf_open_last"
         const val EXTRA_ACCOUNT_ID = "acct_open_id"
         const val EXTRA_ACCOUNT_ADD = "acct_add_counter"
+        const val EXTRA_OPEN_SETTINGS = "open_settings"
 
         const val TAB_QUICK = "quick"
 
