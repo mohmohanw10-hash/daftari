@@ -1,4 +1,4 @@
-name: Build Daftari 5.46 APK
+name: Build Daftari 5.46.1 APK
 
 on:
   workflow_dispatch:
@@ -33,6 +33,127 @@ jobs:
           rm -rf keystore
           ls -la app/build.gradle.kts
 
+      - name: Apply 5.46.1 bumps (manifest permission activity + settings card + guide)
+        if: ${{ hashFiles('app/build.gradle.kts') != '' }}
+        run: |
+          set -e
+          python3 - <<'PY'
+          import io
+
+          def rd(p): return io.open(p, encoding='utf-8').read()
+          def wr(p, s): io.open(p, 'w', encoding='utf-8').write(s)
+
+          # 1) Manifest: speech recognition service visibility + permission activity
+          p = 'app/src/main/AndroidManifest.xml'
+          if not __import__('os').path.exists(p):
+              p = 'AndroidManifest.xml'
+          s = rd(p)
+          if 'android.speech.RecognitionService' not in s:
+              old = '        <intent>\n            <action android:name="android.intent.action.TTS_SERVICE" />\n        </intent>\n    </queries>'
+              assert old in s, 'queries anchor missing'
+              s = s.replace(old, '        <intent>\n            <action android:name="android.intent.action.TTS_SERVICE" />\n        </intent>\n        <!-- ٥٫٤٦٫١: خدمة التعرف على الصوت عشان الكتابة بالصوت تشتغل على أندرويد ١١+ -->\n        <intent>\n            <action android:name="android.speech.RecognitionService" />\n        </intent>\n    </queries>', 1)
+          if 'KbVoicePermActivity' not in s:
+              old = '        <provider\n            android:name="androidx.core.content.FileProvider"'
+              assert old in s, 'provider anchor missing'
+              s = s.replace(old, '        <!-- ٥٫٤٦٫١: شاشة شفافة تطلب إذن المايك للكتابة بالصوت من جوه الكيبورد -->\n        <activity\n            android:name=".KbVoicePermActivity"\n            android:excludeFromRecents="true"\n            android:exported="false"\n            android:launchMode="singleTop"\n            android:theme="@android:style/Theme.Translucent.NoTitleBar" />\n\n' + old, 1)
+          wr(p, s)
+
+          # 2) SettingsScreen: version label + 5.46.1 bullet
+          p = 'app/src/main/java/com/daftari/app/SettingsScreen.kt'
+          s = rd(p)
+          s = s.replace('"دفتري ٥٫٤٦ — محرر', '"دفتري ٥٫٤٦٫١ — محرر')
+          anchor = 'الاقتراحات والتعلّم بيشتغلوا في الخلفية من غير تعليق.",'
+          if '٥٫٤٦٫١: الكتابة بالصوت بقت مستمرة' not in s:
+              assert anchor in s, 'settings anchor missing'
+              s = s.replace(anchor, anchor + '\n                    "• ٥٫٤٦٫١: الكتابة بالصوت بقت مستمرة — زرار 🎤 بيفضل سامع لحد ما تدوس ⏹، وأي سكوت أو وقفة بيرجع يسمع لوحده فورًا، ومهلة السكوت ١٠ ثواني قبل تثبيت الجملة (تتظبط ٥/١٠/١٥ ثانية من إعدادات الكيبورد من ☰ أو من كارت «كيبورد دفتري»). وبيطلب إذن المايك من جوه الكيبورد ويكمّل لوحده أول ما تسمح. وتحسين توقّع الكلمة التالية في العربي والإنجليزي والفرنسي: قاموس كلمات شائعة أكبر، وترجيح بالسياق (آخر كلمتين) مع تنعيم الاحتمالات.",', 1)
+          wr(p, s)
+
+          # 3) Guide footer version
+          p = 'app/src/main/java/com/daftari/app/Guide.kt'
+          s = rd(p)
+          s = s.replace('"الإصدار ٥٫٤٦ • "', '"الإصدار ٥٫٤٦٫١ • "')
+          wr(p, s)
+
+          # 4) V546Guide: new card 204
+          p = 'app/src/main/java/com/daftari/app/V546Guide.kt'
+          s = rd(p)
+          if '٢٠٤) إصلاح الكتابة بالصوت' not in s:
+              card = ''',
+    V56GuideCard(
+        keywords = "كيبورد دفتري الكتابة بالصوت ٥٫٤٦٫١ زرار المايك بيقفل الاستماع المستمر الوضع المستمر مهلة السكوت ١٠ ثواني إذن المايك",
+        title = "٢٠٤) إصلاح الكتابة بالصوت — استماع مستمر (٥٫٤٦٫١)",
+        body = "• زرار 🎤 كان بيقفل لوحده على طول — بقى «الوضع المستمر»: المايك يفضل شغال لحد ما تدوس 🎤 (⏹) تاني، والكلام بيتكتب أول بأول، وأي سكوت أو وقفة بيرجع يسمع لوحده فورًا.\\n" +
+            "• مهلة السكوت قبل تثبيت الجملة ١٠ ثواني افتراضيًا، وتقدر تظبطها ٥ / ١٠ / ١٥ ثانية من ☰ ← «مهلة السكوت» جوه الكيبورد، وتقفل «الوضع المستمر» من نفس المكان لو عايز استماع جملة واحدة بس.\\n" +
+            "• لو إذن المايك مش مسموح، الكيبورد بيطلبه بنفسه أول ما تدوس 🎤 (أو من ☰ ← «إذن المايك») وبيكمّل الاستماع لوحده أول ما توافق.\\n" +
+            "• المستمع واحد على خدمة الكيبورد طول الوقت مش بيتقفل مع كل نتيجة، وزر 🎤 بينبض وهو سامع، ولو الكتابة بالصوت مش متاحة على الجهاز بتظهر رسالة «الكتابة بالصوت مش متاحة على الجهاز — جرّب تاني».\\n" +
+            "• الشريط السفلي (المسافة واللي جنبها) سمكه بقى نصف سمكه، وشريط الأدوات العلوي كبر شوية، والكيبورد صغر سنة.\\n" +
+            "• توقّع الكلمة التالية اتحسّن في التلات لغات: قاموس كلمات شائعة مزروع أكبر لكل لغة، وتعلّم أقوى من كتاباتك (ثنائي وثلاثي بتنعيم احتمالات وترجيح خفيف بالتكرار)، والاقتراح بيراعي آخر كلمة وآخر كلمتين مع ترتيب أفضل ٣.\\n\\n" +
+            "مثال: دوس 🎤 → اتكلم → اسكت ثانية → كمّل كلامك عادي؛ الكلام كله يتكتب. تدوس ⏹ لما تخلص."
+    )'''
+              idx = s.rstrip().rfind(')')
+              assert idx > 0, 'guide end missing'
+              s = s[:idx] + card + s[idx:]
+          wr(p, s)
+          print('5.46.1 patches applied')
+          PY
+
+      - name: Apply 5.46.1 keyboard fix (voice rewrite + layout + suggestions)
+        if: ${{ hashFiles('v5461-kb.b64') != '' }}
+        run: |
+          set -e
+          gunzip -c v5461-kb.b64 > /tmp/kb.diff
+          python3 - <<'PY'
+          import io, re
+
+          def apply(diff_text, path):
+              src = io.open(path, encoding='utf-8').read().splitlines(True)
+              lines = diff_text.splitlines()
+              out = []
+              idx = 0
+              i = 0
+              hunks = []
+              while i < len(lines):
+                  m = re.match(r'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', lines[i])
+                  if not m:
+                      i += 1
+                      continue
+                  old_start = int(m.group(1))
+                  i += 1
+                  hunk = []
+                  while i < len(lines) and not lines[i].startswith('@@ ') and not lines[i].startswith('--- '):
+                      if lines[i].startswith('\\'):
+                          i += 1
+                          continue
+                      hunk.append(lines[i])
+                      i += 1
+                  hunks.append((old_start, hunk))
+              for old_start, hunk in hunks:
+                  target = old_start - 1
+                  while idx < target and idx < len(src):
+                      out.append(src[idx]); idx += 1
+                  for hl in hunk:
+                      tag = hl[:1]
+                      if tag == ' ':
+                          if idx >= len(src) or src[idx].rstrip('\n') != hl[1:]:
+                              raise SystemExit('context mismatch at line %d' % (idx + 1))
+                          out.append(src[idx]); idx += 1
+                      elif tag == '-':
+                          if idx >= len(src) or src[idx].rstrip('\n') != hl[1:]:
+                              raise SystemExit('remove mismatch at line %d' % (idx + 1))
+                          idx += 1
+                      elif tag == '+':
+                          out.append(hl[1:] + '\n')
+              while idx < len(src):
+                  out.append(src[idx]); idx += 1
+              return ''.join(out)
+
+          p = 'app/src/main/java/com/daftari/app/V545Keyboard.kt'
+          new = apply(io.open('/tmp/kb.diff', encoding='utf-8').read(), p)
+          io.open(p, 'w', encoding='utf-8').write(new)
+          print('keyboard diff applied')
+          PY
+          rm -f v5461-kb.b64
+
       - name: Save source into the repository
         if: ${{ github.event_name == 'workflow_dispatch' && hashFiles('app/build.gradle.kts') != '' }}
         continue-on-error: true
@@ -41,7 +162,7 @@ jobs:
           rm -rf keystore
           git add -A
           if git diff --cached --quiet; then echo "source already committed"; exit 0; fi
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.46) [skip ci]"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.46.1) [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME:-main}"
 
       - name: Set up JDK 17
@@ -93,11 +214,12 @@ jobs:
           APK=app/build/outputs/apk/debug/app-debug.apk
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$BT/aapt2" dump xmltree "$APK" --file AndroidManifest.xml | grep -q "DaftariKeyboardService"
+          "$BT/aapt2" dump xmltree "$APK" --file AndroidManifest.xml | grep -q "KbVoicePermActivity"
           if ! unzip -l "$APK" | grep -q "method.xml"; then
             echo "::error::keyboard method.xml resource is missing from the APK"
             exit 1
           fi
-          echo "clean: keyboard service and method.xml packaged"
+          echo "clean: keyboard service, permission activity and method.xml packaged"
 
       - name: Verify no JAR signature files in the APK
         run: |
@@ -118,20 +240,20 @@ jobs:
           echo "clean: PDFBox resources are packaged"
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/daftari-5.46-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/daftari-5.46.1-debug.apk
 
-      - name: Ensure release v5.46-app
+      - name: Ensure release v5.46.1-app
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view v5.46-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.46-app -R "${{ github.repository }}" --title "Daftari 5.46" --notes "Daftari 5.46 (versionCode 61)"
+          gh release view v5.46.1-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.46.1-app -R "${{ github.repository }}" --title "Daftari 5.46.1" --notes "Daftari 5.46.1 (versionCode 62) — إصلاح الكتابة بالصوت (استماع مستمر + مهلة سكوت + إذن المايك) + شريط سفلي أنحف"
 
-      - name: Upload APK to release v5.46-app
+      - name: Upload APK to release v5.46.1-app
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          ls -la app/build/outputs/apk/debug/daftari-5.46-debug.apk
-          sha256sum app/build/outputs/apk/debug/daftari-5.46-debug.apk
-          gh release upload v5.46-app app/build/outputs/apk/debug/daftari-5.46-debug.apk -R "${{ github.repository }}" --clobber
-          gh release upload v5.46-app build-info.txt -R "${{ github.repository }}" --clobber
+          ls -la app/build/outputs/apk/debug/daftari-5.46.1-debug.apk
+          sha256sum app/build/outputs/apk/debug/daftari-5.46.1-debug.apk
+          gh release upload v5.46.1-app app/build/outputs/apk/debug/daftari-5.46.1-debug.apk -R "${{ github.repository }}" --clobber
+          gh release upload v5.46.1-app build-info.txt -R "${{ github.repository }}" --clobber
