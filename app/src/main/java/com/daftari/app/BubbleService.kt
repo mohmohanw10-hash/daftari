@@ -830,7 +830,7 @@ class BubbleService : Service() {
                 setColor(0xF20F1A16.toInt())
                 setStroke(dp(1), 0xFF2E4038.toInt())
             }
-            setPadding(dp(6), dp(6), dp(6), dp(6))
+            setPadding(dp(4), dp(4), dp(4), dp(4))
             visibility = View.GONE
         }
 
@@ -934,6 +934,70 @@ class BubbleService : Service() {
                 )
             )
         } else {
+            // ٥٫٤٢: «كل الأدوات» و«ابحث في الأدوات» — زرارين صغيرين جنب بعض فوق
+            fun smallBtn(label: String, color: Int, onClick: () -> Unit): TextView =
+                TextView(this).apply {
+                    text = label
+                    setTextColor(color)
+                    textSize = 11f
+                    gravity = Gravity.CENTER
+                    setPadding(dp(2), dp(3), dp(2), dp(3))
+                    includeFontPadding = false
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(11).toFloat()
+                        setColor(0xFF1B2A24.toInt())
+                        setStroke(dp(1), 0xFF33534A.toInt())
+                    }
+                    isClickable = true
+                    setOnClickListener { onClick() }
+                }
+            fun addPairRow(left: android.view.View, right: android.view.View) {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(3), dp(1), dp(3), dp(1))
+                }
+                for (v in listOf(left, right)) {
+                    v.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        setMargins(dp(1), 0, dp(1), 0)
+                    }
+                    row.addView(v)
+                }
+                box.addView(row)
+            }
+
+            val search = android.widget.EditText(this).apply {
+                hint = "🔍 ابحث في الأدوات…"
+                setHintTextColor(0xFF8FA79C.toInt())
+                setTextColor(0xFFE9F2EE.toInt())
+                textSize = 12.5f
+                setSingleLine(true)
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                visibility = View.GONE
+                setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
+            }
+
+            val toolsBtn = smallBtn("▦  كل الأدوات", 0xFFB9F0D8.toInt()) {
+                hideMenu()
+                showLauncher()
+            }
+            val searchBtn = smallBtn("🔍  ابحث في الأدوات", 0xFFE9F2EE.toInt()) {
+                if (search.visibility == View.VISIBLE) {
+                    search.visibility = View.GONE
+                    search.setText("")
+                } else {
+                    search.visibility = View.VISIBLE
+                    search.requestFocus()
+                    runCatching {
+                        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                        imm?.showSoftInput(search, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                    }
+                }
+            }
+            addPairRow(toolsBtn, searchBtn)
+            box.addView(search)
+
             // أول سطر: المثبّتة (أو الأكثر استخدامًا لو لسه مفيش تثبيت)
             val favs = pinnedDests()
             if (favs.isNotEmpty()) {
@@ -941,15 +1005,15 @@ class BubbleService : Service() {
                     text = if (BubbleTools.hasPins(this@BubbleService)) "المثبتة" else "الأكثر استخدامًا"
                     setTextColor(0xFF8FA79C.toInt())
                     textSize = 11f
-                    setPadding(dp(12), dp(4), dp(12), dp(2))
+                    setPadding(dp(12), dp(3), dp(12), dp(1))
                 })
-                // ٥٫٤١: المثبّتة كلها ظاهرة في صفوف (٥ في السطر) من غير تمرير أفقي، والطول يزيد مع عددهم
+                // ٥٫٤١/٥٫٤٢: المثبّتة كلها في صفوف (٥ في السطر) بنفس حجم وشكل أزرار الشبكة، بمسافات ضيقة
                 val pinBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
                 var pi = 0
                 while (pi < favs.size) {
                     val row = LinearLayout(this).apply {
                         orientation = LinearLayout.HORIZONTAL
-                        setPadding(dp(8), 0, dp(8), dp(3))
+                        setPadding(dp(3), 0, dp(3), 0)
                     }
                     for (c in 0 until 5) {
                         val idx = pi + c
@@ -958,15 +1022,15 @@ class BubbleService : Service() {
                             row.addView(TextView(this).apply {
                                 text = d.emoji
                                 setTextColor(0xFFE9F2EE.toInt())
-                                textSize = 17f
+                                textSize = 15f
                                 gravity = Gravity.CENTER
-                                setPadding(dp(4), dp(9), dp(4), dp(9))
-                                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                                includeFontPadding = false
                                 background = GradientDrawable().apply {
-                                    cornerRadius = dp(16).toFloat()
+                                    cornerRadius = dp(8).toFloat()
                                     setColor(0xFF1B2A24.toInt())
                                     setStroke(dp(1), 0xFF33534A.toInt())
                                 }
+                                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
                                 isClickable = true
                                 setOnClickListener {
                                     hideMenu()
@@ -975,7 +1039,7 @@ class BubbleService : Service() {
                             })
                         } else {
                             row.addView(android.view.View(this@BubbleService).apply {
-                                layoutParams = LinearLayout.LayoutParams(0, dp(1), 1f)
+                                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
                             })
                         }
                     }
@@ -985,31 +1049,8 @@ class BubbleService : Service() {
                 box.addView(pinBox)
             }
 
-            // المشغّل السريع: كل الوجهات في شاشة واحدة
-            box.addView(TextView(this).apply {
-                text = "▦  كل الأدوات  ▸"
-                setTextColor(0xFFB9F0D8.toInt())
-                textSize = 15f
-                setPadding(dp(14), dp(11), dp(14), dp(11))
-                isClickable = true
-                setOnClickListener {
-                    hideMenu()
-                    showLauncher()
-                }
-            })
-
-            // ٥٫٣٥: بحث في الأدوات + شبكة أدوات (٣ في السطر)
+            // ٥٫٣٥/٥٫٤٢: شبكة أدوات (٥ في السطر) — أزرار متساوية، مسافات ضيقة، أكبر عدد ظاهر
             val gridBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            val search = android.widget.EditText(this).apply {
-                hint = "🔍 ابحث في الأدوات…"
-                setHintTextColor(0xFF8FA79C.toInt())
-                setTextColor(0xFFE9F2EE.toInt())
-                textSize = 13f
-                setSingleLine(true)
-                setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                setPadding(dp(12), dp(8), dp(12), dp(8))
-                setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
-            }
             fun rebuildGrid(q: String) {
                 gridBox.removeAllViews()
                 val all = BubbleTools.visible(this@BubbleService)
@@ -1022,7 +1063,7 @@ class BubbleService : Service() {
                         text = "مفيش أداة بالاسم ده"
                         setTextColor(0xFF8FA79C.toInt())
                         textSize = 12f
-                        setPadding(dp(12), dp(8), dp(12), dp(8))
+                        setPadding(dp(12), dp(6), dp(12), dp(6))
                     })
                     return
                 }
@@ -1030,7 +1071,7 @@ class BubbleService : Service() {
                 while (i < list.size) {
                     val row = LinearLayout(this@BubbleService).apply {
                         orientation = LinearLayout.HORIZONTAL
-                        setPadding(dp(6), dp(2), dp(6), dp(2))
+                        setPadding(dp(3), 0, dp(3), 0)
                     }
                     var c = 0
                     while (c < 5) {
@@ -1042,13 +1083,14 @@ class BubbleService : Service() {
                                 setTextColor(0xFFE9F2EE.toInt())
                                 textSize = 10f
                                 gravity = Gravity.CENTER
-                                setPadding(dp(2), dp(8), dp(2), dp(8))
-                                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                                includeFontPadding = false
+                                setLineSpacing(0f, 0.95f)
                                 background = GradientDrawable().apply {
-                                    cornerRadius = dp(12).toFloat()
+                                    cornerRadius = dp(8).toFloat()
                                     setColor(0xFF1B2A24.toInt())
                                     setStroke(dp(1), 0xFF33534A.toInt())
                                 }
+                                layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f)
                                 isClickable = true
                                 setOnClickListener {
                                     hideMenu()
@@ -1057,7 +1099,7 @@ class BubbleService : Service() {
                             })
                         } else {
                             row.addView(android.view.View(this@BubbleService).apply {
-                                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+                                layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f)
                             })
                         }
                         c++
@@ -1066,7 +1108,6 @@ class BubbleService : Service() {
                     i += 5
                 }
             }
-            box.addView(search)
             rebuildGrid("")
             search.addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -1075,33 +1116,24 @@ class BubbleService : Service() {
             })
             val quickScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
             quickScroll.addView(gridBox)
-            val gridH: Int = if (BubbleTools.visible(this).size > 10) dp(400) else LinearLayout.LayoutParams.WRAP_CONTENT
+            // ٥٫٤٢: الزرار الصغيرة فوق وتحت خلت مساحة أكبر لشبكة الأدوات
+            val gridH: Int = if (BubbleTools.visible(this).size > 20) dp(440) else LinearLayout.LayoutParams.WRAP_CONTENT
             box.addView(
                 quickScroll,
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, gridH)
             )
-            box.addView(TextView(this).apply {
-                text = "🔴  " + if (micOn) "إخفاء فقاعة المايك" else "تشغيل فقاعة المايك"
-                setTextColor(0xFFE9F2EE.toInt())
-                textSize = 14f
-                setPadding(dp(12), dp(8), dp(12), dp(8))
-                isClickable = true
-                setOnClickListener {
-                    hideMenu()
-                    performFromBubble("mic")
-                }
-            })
-            box.addView(TextView(this).apply {
-                text = "✖  إخفاء الفقاعة"
-                setTextColor(0xFFFF9E9E.toInt())
-                textSize = 15f
-                setPadding(dp(14), dp(11), dp(14), dp(11))
-                isClickable = true
-                setOnClickListener {
-                    hideMenu()
-                    perform("hide")
-                }
-            })
+
+            // ٥٫٤٢: «إخفاء فقاعة المايك» و«إخفاء الفقاعة» — زرارين صغيرين جنب بعض تحت خالص
+            val micLabel = "🔴  " + if (micOn) "إخفاء فقاعة المايك" else "تشغيل فقاعة المايك"
+            val micBtn = smallBtn(micLabel, 0xFFE9F2EE.toInt()) {
+                hideMenu()
+                performFromBubble("mic")
+            }
+            val hideBtn = smallBtn("✖  إخفاء الفقاعة", 0xFFFF9E9E.toInt()) {
+                hideMenu()
+                perform("hide")
+            }
+            addPairRow(micBtn, hideBtn)
         }
 
         val params = overlayParams(dp(260), WindowManager.LayoutParams.WRAP_CONTENT, dp(8), dp(200))

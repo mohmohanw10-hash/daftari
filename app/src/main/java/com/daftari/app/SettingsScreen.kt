@@ -2939,6 +2939,22 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
             }
         }
 
+        // ------------------------------------------------ ٥٫٤٢: الجديد
+        SettingsCard(query = q, title = "٥٫٤٢: الجديد") {
+            Text(
+                "• الحفظ التلقائي الفوري شغال صح: خدمة إمكانية الوصول بقت تاخد النص المحدد من الشاشة نفسها (من أحداث إمكانية الوصول) بدل ما تعتمد على الحافظة اللي أندرويد ١٠+ بيمنع قراءتها في الخلفية — فالنسخ ورا بعضهم بيتحفظوا كلهم مش آخر واحد بس. ولسه معاه إشعار «📋 اتسجل في حافظة النصوص» بزرّي «حفظ» و«تراجع»، والحالة بتظهر «الخدمة مفعّلة/غير مفعّلة».
+" +
+                    "• «حافظة النصوص» بقت تفتح على النصوص المحفوظة على طول — شاشة الفولدر الوسطانية اتشالت (ضغطة واحدة → النصوص).
+" +
+                    "• «الترتيب»: الأحدث فوق (الافتراضي) أو الأقدم فوق — والاختيار بيتحفظ، وقسم «المثبتة» لسه فوق.
+" +
+                    "• شيلنا ⋮ من جنب كل نص: ضغطة = نسخ، ضغطة مطولة = الاختيارات (نسخ/تعديل/مشاركة/تثبيت/حذف)، ضغطتين = تعديل.
+" +
+                    "• الفقاعة العائمة: «كل الأدوات» و«ابحث في الأدوات» زرارين صغيرين جنب بعض فوق، و«إخفاء فقاعة المايك» و«إخفاء الفقاعة» زرارين صغيرين تحت خالص، ومسافات أقل وأزرار كلها بنفس الحجم تستغل المساحة لعرض أكبر عدد من الأدوات.",
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+
         // ------------------------------------------------ ٥٫٤١: الجديد
         SettingsCard(query = q, title = "٥٫٤١: الجديد") {
             Text(
@@ -2959,6 +2975,7 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
             var c41Secrets by remember { mutableStateOf(ClipPrefs.ignoreSecrets(context)) }
             var c41Tap by remember { mutableStateOf(ClipPrefs.tapCopy(context)) }
             var c41Lines by remember { mutableStateOf(ClipPrefs.lines(context)) }
+            var c41Sort by remember { mutableStateOf(ClipPrefs.sortOrder(context)) }
             var c41Access by remember { mutableStateOf(ClipPrefs.instantAccess(context)) }
             var c41AccessOn by remember { mutableStateOf(ClipAccess.enabled(context)) }
             var c41Help by remember { mutableStateOf(false) }
@@ -2999,6 +3016,23 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
                     )
                 }
             }
+            Text("الترتيب:", style = MaterialTheme.typography.labelMedium)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                for ((id, label) in listOf("new" to "الأحدث فوق", "old" to "الأقدم فوق")) {
+                    FilterChip(
+                        selected = c41Sort == id,
+                        onClick = {
+                            c41Sort = id
+                            ClipPrefs.setSortOrder(context, id)
+                            settings.click()
+                        },
+                        label = { Text(label) }
+                    )
+                }
+            }
             Spacer(Modifier.height(4.dp))
             SwitchRow("حفظ تلقائي فوري (إمكانية الوصول)", c41Access) { on ->
                 c41Access = on
@@ -3008,16 +3042,21 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
                 if (on && !c41AccessOn) c41Help = true
             }
             Text(
-                if (c41Access && c41AccessOn)
-                    "الحالة: الخدمة مشغّلة ✓ — أي نص تنسخه في أي تطبيق يتسجل فورًا ويجيلك إشعار فيه «حفظ» و«تراجع»."
+                if (c41AccessOn)
+                    "الحالة: الخدمة مفعّلة ✓ — أي نص تنسخه في أي تطبيق يتسجل فورًا ويجيلك إشعار فيه «حفظ» و«تراجع»."
                 else
-                    "اختياري ومقفول افتراضيًا — من غيرها كل حاجة شغالة عادي. التفعيل من «تعليمات التفعيل».",
+                    "الحالة: الخدمة غير مفعّلة — اختياري ومقفول افتراضيًا، ومن غيرها كل حاجة شغالة عادي. التفعيل من «تعليمات التفعيل».",
                 style = MaterialTheme.typography.labelSmall
             )
-            TextButton(onClick = {
-                c41AccessOn = ClipAccess.enabled(context)
-                c41Help = true
-            }) { Text("تعليمات التفعيل") }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = {
+                    c41AccessOn = ClipAccess.enabled(context)
+                    c41Help = true
+                }) { Text("تعليمات التفعيل") }
+                TextButton(onClick = {
+                    ClipAccess.openSettings(context)
+                }) { Text("إعدادات إمكانية الوصول") }
+            }
             if (c41Help) {
                 ClipAccessHelpDialog(onDismiss = {
                     c41Help = false
@@ -3263,7 +3302,7 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
 
         SettingsCard(query = q, title = "عن دفتري") {
             Text(
-                "دفتري ٥٫٤١ — محرر ملاحظات ومسجل صوتي وأدوات ومسبحة ومواقيت صلاة وأذان وقبلة وماسح مستندات، كله على جهازك من غير إنترنت.",
+                "دفتري ٥٫٤٢ — محرر ملاحظات ومسجل صوتي وأدوات ومسبحة ومواقيت صلاة وأذان وقبلة وماسح مستندات، كله على جهازك من غير إنترنت.",
                 style = MaterialTheme.typography.bodySmall
             )
             Spacer(Modifier.height(4.dp))
@@ -3411,6 +3450,7 @@ private val settingsKeywords = mapOf(
     "ورقة مسطرة" to "ورقة مسطرة خطوط مسطرة سطور الملاحظة",
     "محاذاة النص" to "محاذاة النص يمين وسط يسار",
     "٥٫٤٠: الجديد" to "٥٫٤٠ جديد حاسبة لصق عملية سطور جديدة أرقام عربية مظاهر ألوان ذهبي أزرق وردي أخضر رملي مظهر الحاسبة سكتش تكبير تحريك صفحة كاملة ملء الشاشة فقاعة عائمة أدوات الملاحظة تنسيق تحديد الكل تراجع إعادة بحث ترجمة مشاركة فقاعة",
+    "٥٫٤٢: الجديد" to "٥٫٤٢ جديد حافظة النصوص النصوص المنسوخة الترتيب الأحدث فوق الأقدم فوق الضغط المطول ضغطتين إخفاء فقاعة المايك إخفاء الفقاعة كل الأدوات ابحث في الأدوات مسافات ضيقة الحفظ الفوري إمكانية الوصول الخدمة مفعّلة غير مفعّلة إشعار حفظ تراجع",
     "٥٫٤١: الجديد" to "٥٫٤١ جديد حافظة النصوص النصوص المنسوخة الحافظة نسخ نسخ تلقائي النسخ بضغطة عدد السطور المثبتة تثبيت الفقاعة ٥ في الصف توسيع أفقي ويدجت شريط الأدوات الإشعار مشاركة حفظ من الحافظة تراجع بحث حفظ فوري إمكانية الوصول Accessibility إشعار اتسجل",
     "حافظة النصوص" to "حافظة النصوص النصوص المنسوخة الحافظة حفظ تلقائي عند فتح دفتري تجاهل كلمات المرور أكواد التحقق كود تحقق OTP النسخ بضغطة عدد السطور المعروضة سطر نص كامل بحث تثبيت حذف تراجع مشاركة فولدر ملف حفظ تلقائي فوري إمكانية الوصول Accessibility تعليمات التفعيل إشعار اتسجل",
     "فقاعة أدوات الملاحظة" to "فقاعة عائمة أدوات الملاحظة ملاحظة سحب تحريك أدوات تنسيق",
