@@ -28,7 +28,7 @@ object ToolsNotify {
     const val ID = 9130
     const val CHANNEL = "tools_v514"
     const val ACTION_TOGGLE_RECORD = "com.daftari.app.TOOLS_TOGGLE_RECORD"
-    const val MAX_SLOTS = 12
+    const val MAX_SLOTS = 13
 
     /** 5.29: أداة واحدة في شريط الأدوات. */
     data class StripTool(val id: String, val label: String, val short: String, val icon: Int)
@@ -46,23 +46,24 @@ object ToolsNotify {
         StripTool("link", "روابطي", "روابط", R.drawable.ic_daf_link),
         StripTool("pdf", "قارئ PDF", "PDF", R.drawable.ic_daf_pdf),
         StripTool("quick_note", "ملاحظة سريعة", "سريعة", R.drawable.ic_daf_quicknote),
-        StripTool("accounts", "الحسابات", "حساب", R.drawable.ic_daf_accounts)
+        StripTool("accounts", "الحسابات", "حساب", R.drawable.ic_daf_accounts),
+        StripTool("clipboard", "حافظة النصوص", "نصوص", R.drawable.ic_daf_clipboard)
     )
 
     private val slotIds = intArrayOf(
         R.id.nt_slot0, R.id.nt_slot1, R.id.nt_slot2, R.id.nt_slot3, R.id.nt_slot4,
         R.id.nt_slot5, R.id.nt_slot6, R.id.nt_slot7, R.id.nt_slot8, R.id.nt_slot9,
-        R.id.nt_slot10, R.id.nt_slot11
+        R.id.nt_slot10, R.id.nt_slot11, R.id.nt_slot12
     )
     private val iconIds = intArrayOf(
         R.id.nt_icon0, R.id.nt_icon1, R.id.nt_icon2, R.id.nt_icon3, R.id.nt_icon4,
         R.id.nt_icon5, R.id.nt_icon6, R.id.nt_icon7, R.id.nt_icon8, R.id.nt_icon9,
-        R.id.nt_icon10, R.id.nt_icon11
+        R.id.nt_icon10, R.id.nt_icon11, R.id.nt_icon12
     )
     private val labelIds = intArrayOf(
         R.id.nt_label0, R.id.nt_label1, R.id.nt_label2, R.id.nt_label3, R.id.nt_label4,
         R.id.nt_label5, R.id.nt_label6, R.id.nt_label7, R.id.nt_label8, R.id.nt_label9,
-        R.id.nt_label10, R.id.nt_label11
+        R.id.nt_label10, R.id.nt_label11, R.id.nt_label12
     )
 
     private fun prefs(ctx: Context) =
@@ -267,6 +268,10 @@ object ToolsNotify {
             "accounts" -> open(ctx, code) { i ->
                 i.putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_TOOLS)
                 i.putExtra(MainActivity.EXTRA_SUBTAB, "accounts")
+            }
+            "clipboard" -> open(ctx, code) { i ->
+                i.putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_TOOLS)
+                i.putExtra(MainActivity.EXTRA_SUBTAB, "clipboard")
             }
             "quick_note" -> PendingIntent.getActivity(
                 ctx,

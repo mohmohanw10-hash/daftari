@@ -728,6 +728,34 @@
                 android:resource="@xml/images_pdf_widget_info" />
         </receiver>
 
+        <!-- ٥٫٤١: «حفظ في حافظة النصوص» — استقبال نص مشترك من أي تطبيق -->
+        <activity
+            android:name=".ClipSaveActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="حفظ في حافظة النصوص"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter android:label="حفظ في حافظة النصوص">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!-- ٥٫٤١: ويدجت «حافظة النصوص» -->
+        <receiver
+            android:name=".ClipboardWidgetProvider"
+            android:exported="false"
+            android:label="دفتري: حافظة النصوص">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/clipboard_widget_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

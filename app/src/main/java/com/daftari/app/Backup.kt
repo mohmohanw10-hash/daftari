@@ -35,7 +35,8 @@ object Backup {
         "recordings" to Recordings.dir(ctx),
         "links" to Links.dir(ctx),
         "accounts" to AccountsStore.dir(ctx),
-        "mine" to MyFilesStore.dir(ctx)
+        "mine" to MyFilesStore.dir(ctx),
+        "clipboard" to ClipStore.dir(ctx)
     )
 
     /** بيكتب الـ ZIP في المسار اللي المستخدم اختاره، ويرجّع عدد الملاحظات. */
@@ -94,6 +95,7 @@ object Backup {
                                     "links" -> File(Links.dir(ctx), fileName)
                                     "accounts" -> File(AccountsStore.dir(ctx), fileName)
                                     "mine" -> File(MyFilesStore.dir(ctx), fileName)
+                                    "clipboard" -> File(ClipStore.dir(ctx), fileName)
                                     else -> null
                                 }
                                 if (target != null) {

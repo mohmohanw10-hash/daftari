@@ -401,6 +401,24 @@ object V56Index {
             }
         }
 
+        // ٥٫٤١: حافظة النصوص — البحث في النصوص المنسوخة المحفوظة
+        if (q.isNotEmpty() && dateKey == null && tag == null) {
+            for (e in runCatching { ClipStore.load(ctx) }.getOrDefault(emptyList())) {
+                if (ArText.matches(e.text, q)) {
+                    val firstLine = e.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+                    hits.add(
+                        V56Hit(
+                            kind = "clip",
+                            title = firstLine.take(40).ifBlank { "نص منسوخ" },
+                            snippet = "📋 " + ArText.snippet(e.text, q, 110),
+                            at = e.time,
+                            docId = e.id
+                        )
+                    )
+                }
+            }
+        }
+
         return hits.sortedWith(compareBy<V56Hit>({ kindRank(it.kind) }, { -it.at }))
     }
 
@@ -409,6 +427,7 @@ object V56Index {
         "shop" -> 1
         "price" -> 2
         "contact" -> 3
+        "clip" -> 4
         "link" -> 4
         "rec" -> 5
         "image" -> 5
@@ -419,6 +438,7 @@ object V56Index {
         "note" -> "ملاحظات"
         "shop" -> "بنود تسوق"
         "price" -> "قائمة أسعار"
+        "clip" -> "حافظة النصوص"
         "link" -> "روابطي"
         "contact" -> "جهات اتصال"
         "rec" -> "تسجيلات وتفريغات"
@@ -430,6 +450,7 @@ object V56Index {
         "note" -> "📝"
         "shop" -> "🛒"
         "price" -> "🏷"
+        "clip" -> "📋"
         "link" -> "🔗"
         "contact" -> "📞"
         "rec" -> "🎙"
@@ -451,6 +472,9 @@ fun v56OpenHit(ctx: Context, hit: V56Hit) {
         } else if (hit.kind == "contact") {
             intent.putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_TOOLS)
             intent.putExtra(MainActivity.EXTRA_SUBTAB, "quickcontacts")
+        } else if (hit.kind == "clip") {
+            intent.putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_TOOLS)
+            intent.putExtra(MainActivity.EXTRA_SUBTAB, "clipboard")
         } else if (hit.kind == "link") {
             intent.putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_TOOLS)
             intent.putExtra(MainActivity.EXTRA_SUBTAB, "links")
@@ -679,7 +703,7 @@ fun V56SearchPane(initialQuery: String = "", onClose: () -> Unit) {
         }
 
         val grouped = hits.groupBy { it.kind }
-        val order = listOf("note", "shop", "price", "contact", "rec", "image", "file")
+        val order = listOf("note", "shop", "price", "contact", "clip", "rec", "image", "file")
 
         if (ran && hits.isEmpty() && !busy) {
             Text(
@@ -700,6 +724,7 @@ fun V56SearchPane(initialQuery: String = "", onClose: () -> Unit) {
                         "بيدور في: عناوين الملاحظات ونصوصها، بنود قوائم التسوق، أصناف قائمة الأسعار " +
                             "(بالاسم أو بالسعر)، جهات الاتصال السريعة (بالاسم أو الرقم)، أسماء الصور وملفات PDF، وأسماء التسجيلات ونصوص تفريغها. " +
                             "وزرار «📅 التاريخ» اللي جنب الخانة بيجيب كل الملاحظات والتسجيلات اللي في يوم معين (ويشتغل مع الكلام المكتوب). " +
+                            "وبيدور كمان في النصوص المنسوخة (حافظة النصوص). " +
                             "لو الصورة اتقرأ منها نص (OCR) النص ده جوه الملاحظة وبيتلاقى هنا كمان.",
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(vertical = 10.dp)

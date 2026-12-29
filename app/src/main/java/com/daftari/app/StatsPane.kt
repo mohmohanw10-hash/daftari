@@ -297,5 +297,6 @@ fun toolLabel(key: String): String = when (key) {
     "help58" -> "دليل ٥٫٨"
     "place" -> "تنبيه مكان"
     "audioexport" -> "تحويل التسجيلات"
+    "clipboard" -> "حافظة النصوص"
     else -> key
 }

@@ -145,6 +145,15 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         runCatching { BubbleService.onAppOpened(this) }
+        // ٥٫٤١: الحفظ التلقائي من الحافظة أول ما دفتري تتفتح (أندرويد ١٠+ بيمنع القراءة في الخلفية)
+        runCatching {
+            if (ClipPrefs.autoSave(this)) {
+                val clipText = ClipStore.readClipboard(this)
+                if (!clipText.isNullOrBlank()) {
+                    Thread { runCatching { ClipStore.autoCapture(applicationContext, clipText) } }.start()
+                }
+            }
+        }
     }
 
     /** ٥٫٩: الخزنة السرية بتقفل أول ما التطبيق يروح ورا. */

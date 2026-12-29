@@ -1,0 +1,817 @@
+package com.daftari.app
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+
+/**
+ * ٥٫٤١: «حافظة النصوص» — فولدر واحد «النصوص المنسوخة» جواه ملف واحد،
+ * كل نص بينسخ يتضاف في آخره بالترتيب (الأحدث تحت) وقبله التاريخ والوقت بخط صغير.
+ * التخزين append-only (سطر JSON لكل نص) عشان الملف يفتح على طول مهما كترت النصوص.
+ */
+
+/** إعدادات حافظة النصوص — كلها محفوظة في إعدادات التطبيق وبتبان في الإعدادات وقابلة للبحث. */
+object ClipPrefs {
+
+    private fun sp(ctx: Context) = ctx.applicationContext
+        .getSharedPreferences("daftari_settings", Context.MODE_PRIVATE)
+
+    /** حفظ تلقائي أول ما دفتري أو الأداة تتفتح (افتراضي: مفعّل). */
+    fun autoSave(ctx: Context): Boolean = sp(ctx).getBoolean("clip_auto", true)
+
+    fun setAutoSave(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("clip_auto", v).apply()
+    }
+
+    /** تجاهل كلمات المرور وأكواد التحقق (افتراضي: مقفول — كل حاجة تتسجّل). */
+    fun ignoreSecrets(ctx: Context): Boolean = sp(ctx).getBoolean("clip_ignore_secrets", false)
+
+    fun setIgnoreSecrets(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("clip_ignore_secrets", v).apply()
+    }
+
+    /** النسخ بضغطة واحدة على النص (افتراضي: مفعّل). لو مقفول الضغطة تفتح النص. */
+    fun tapCopy(ctx: Context): Boolean = sp(ctx).getBoolean("clip_tap_copy", true)
+
+    fun setTapCopy(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("clip_tap_copy", v).apply()
+    }
+
+    /** عدد السطور المعروضة: "1" / "2" / "3" / "4" / "all" (افتراضي ٢). */
+    fun lines(ctx: Context): String {
+        val v = sp(ctx).getString("clip_lines", "2") ?: "2"
+        return if (v == "1" || v == "2" || v == "3" || v == "4" || v == "all") v else "2"
+    }
+
+    fun setLines(ctx: Context, v: String) {
+        val m = if (v == "1" || v == "2" || v == "3" || v == "4" || v == "all") v else "2"
+        sp(ctx).edit().putString("clip_lines", m).apply()
+    }
+}
+
+/** نص واحد محفوظ في «النصوص المنسوخة». */
+data class ClipEntry(
+    val id: String,
+    val text: String,
+    val time: Long,
+    val pinned: Boolean = false
+)
+
+/** تخزين النصوص المنسوخة — ملف واحد (clips.jsonl) بأسطر JSON، إضافة في الآخر بس. */
+object ClipStore {
+
+    const val MAX_LEN = 50_000
+    private const val TRUNC_NOTE = "\n… (اتقصّ النص — كان أطول من ٥٠ ألف حرف)"
+
+    private fun sp(ctx: Context) = ctx.applicationContext
+        .getSharedPreferences("daftari_settings", Context.MODE_PRIVATE)
+
+    fun dir(ctx: Context): File = File(ctx.applicationContext.filesDir, "clipboard").apply { mkdirs() }
+
+    fun file(ctx: Context): File = File(dir(ctx), "clips.jsonl")
+
+    private fun pinsFile(ctx: Context): File = File(dir(ctx), "pins.txt")
+
+    /** كلمات المرور وأكواد التحقق — بتتجاهل بس لو المستخدم شغّل «تجاهل كلمات المرور وأكواد التحقق». */
+    fun looksLikeSecret(raw: String): Boolean {
+        val s = raw.trim()
+        if (s.isEmpty()) return false
+        // كود أرقام قصير زي 123456 (OTP)
+        if (s.length in 4..8 && s.all { it.isDigit() }) return true
+        if (s.length <= 120) {
+            val lower = s.lowercase()
+            val keys = listOf(
+                "رمز التحقق", "كود التحقق", "رمز التأكيد", "رمز الدخول", "كلمة المرور", "كلمة السر",
+                "password", "passcode", "verification code", "one-time code", "otp"
+            )
+            if (keys.any { lower.contains(it) }) return true
+        }
+        return false
+    }
+
+    private fun readPins(ctx: Context): Set<String> {
+        val f = pinsFile(ctx)
+        if (!f.exists()) return emptySet()
+        return runCatching {
+            f.readLines().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        }.getOrDefault(emptySet())
+    }
+
+    private fun writePins(ctx: Context, pins: Set<String>) {
+        runCatching { pinsFile(ctx).writeText(pins.joinToString("\n")) }
+    }
+
+    /** كل النصوص بالترتيب (الأقدم فوق والأحدث تحت) + علامة التثبيت. */
+    fun load(ctx: Context): List<ClipEntry> {
+        val f = file(ctx)
+        if (!f.exists()) return emptyList()
+        val pins = readPins(ctx)
+        val out = ArrayList<ClipEntry>()
+        runCatching {
+            f.forEachLine { line ->
+                val s = line.trim()
+                if (s.isNotEmpty()) {
+                    runCatching {
+                        val o = JSONObject(s)
+                        val id = o.optString("id", "")
+                        val text = o.optString("x", "")
+                        if (id.isNotEmpty() && text.isNotEmpty()) {
+                            out.add(
+                                ClipEntry(
+                                    id = id,
+                                    text = text,
+                                    time = o.optLong("t", 0L),
+                                    pinned = pins.contains(id)
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    private fun lineOf(e: ClipEntry): String {
+        val o = JSONObject()
+        o.put("id", e.id)
+        o.put("t", e.time)
+        o.put("x", e.text)
+        return o.toString()
+    }
+
+    /** إضافة في آخر الملف (append) — مش بتعيد كتابة الملف كله. */
+    @Synchronized
+    fun add(ctx: Context, raw: String, time: Long = System.currentTimeMillis()): ClipEntry? {
+        var text = raw.trim()
+        if (text.isEmpty()) return null
+        if (ClipPrefs.ignoreSecrets(ctx) && looksLikeSecret(text)) return null
+        if (text.length > MAX_LEN) text = text.substring(0, MAX_LEN) + TRUNC_NOTE
+        val last = load(ctx).lastOrNull()
+        if (last != null && last.text == text && time - last.time in 0L..60_000L) return null
+        val e = ClipEntry(id = UUID.randomUUID().toString(), text = text, time = time)
+        return runCatching {
+            file(ctx).appendText(lineOf(e) + "\n")
+            e
+        }.getOrNull()
+    }
+
+    private fun rewrite(ctx: Context, list: List<ClipEntry>) {
+        runCatching {
+            val f = file(ctx)
+            val tmp = File(dir(ctx), "clips.tmp")
+            tmp.writeText(list.joinToString("\n") { lineOf(it) } + if (list.isEmpty()) "" else "\n")
+            if (f.exists()) f.delete()
+            tmp.renameTo(f)
+        }
+    }
+
+    @Synchronized
+    fun setPinned(ctx: Context, id: String, pin: Boolean) {
+        val pins = readPins(ctx).toMutableSet()
+        if (pin) pins.add(id) else pins.remove(id)
+        writePins(ctx, pins)
+    }
+
+    @Synchronized
+    fun updateText(ctx: Context, id: String, newTextRaw: String): ClipEntry? {
+        var text = newTextRaw.trim()
+        if (text.isEmpty()) return null
+        if (text.length > MAX_LEN) text = text.substring(0, MAX_LEN) + TRUNC_NOTE
+        val list = load(ctx).map { if (it.id == id) it.copy(text = text) else it }
+        rewrite(ctx, list)
+        return list.firstOrNull { it.id == id }
+    }
+
+    @Synchronized
+    fun delete(ctx: Context, id: String) {
+        val list = load(ctx).filter { it.id != id }
+        rewrite(ctx, list)
+        val pins = readPins(ctx).toMutableSet()
+        if (pins.remove(id)) writePins(ctx, pins)
+    }
+
+    @Synchronized
+    fun clear(ctx: Context) {
+        runCatching { file(ctx).delete() }
+        runCatching { pinsFile(ctx).delete() }
+    }
+
+    /** استرجاع نسخة سابقة (للتراجع بعد الحذف/المسح). */
+    @Synchronized
+    fun restore(ctx: Context, entries: List<ClipEntry>) {
+        rewrite(ctx, entries)
+        writePins(ctx, entries.filter { it.pinned }.map { it.id }.toSet())
+    }
+
+    /** قراءة نص الحافظة الحالي (لازم التطبيق يكون في المقدمة — قيد أندرويد ١٠+). */
+    fun readClipboard(ctx: Context): String? {
+        return runCatching {
+            val cm = ctx.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val clip = cm?.primaryClip ?: return null
+            if (clip.itemCount <= 0) return null
+            clip.getItemAt(0).coerceToText(ctx.applicationContext)?.toString()?.trim()
+        }.getOrNull()
+    }
+
+    /**
+     * الحفظ التلقائي: بيقرا الحافظة (أو النص اللي اتمرر) ويضيفه لو جديد.
+     * نفس نص آخر حفظ تلقائي ما يتضافش تاني لو الحافظة ما اتغيرتش.
+     */
+    @Synchronized
+    fun autoCapture(ctx: Context, textFromClipboard: String? = null): ClipEntry? {
+        if (!ClipPrefs.autoSave(ctx)) return null
+        val text = (textFromClipboard ?: readClipboard(ctx))?.trim().orEmpty()
+        if (text.isEmpty()) return null
+        val sp = sp(ctx)
+        if (sp.getString("clip_last_auto", "") == text) return null
+        val e = add(ctx, text) ?: return null
+        sp.edit().putString("clip_last_auto", text).apply()
+        return e
+    }
+
+    /** نسخ نص للحافظة. */
+    fun copyToClipboard(ctx: Context, text: String) {
+        runCatching {
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("دفتري", text))
+        }
+    }
+
+    /** مشاركة نص من أي تطبيق. */
+    fun shareText(ctx: Context, text: String) {
+        runCatching {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            ctx.startActivity(Intent.createChooser(send, "شارك النص").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        }
+    }
+}
+
+/** ٥٫٤١: «حفظ في حافظة النصوص» — استقبال نص مشترك من أي تطبيق. */
+class ClipSaveActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        runCatching {
+            val raw = intent?.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+            if (raw.isBlank()) {
+                ToastCompat.show(this, "مفيش نص في المشاركة", true)
+            } else {
+                val e = ClipStore.add(applicationContext, raw)
+                if (e != null) {
+                    ToastCompat.show(this, "اتحفظ في حافظة النصوص ✓")
+                } else if (ClipPrefs.ignoreSecrets(applicationContext) && ClipStore.looksLikeSecret(raw)) {
+                    ToastCompat.show(this, "اتجاهل: شكله كلمة مرور أو كود تحقق", true)
+                } else {
+                    ToastCompat.show(this, "النص ده محفوظ لسه")
+                }
+            }
+        }
+        finish()
+    }
+}
+
+/** ٥٫٤١: ويدجت «حافظة النصوص» الصغير — ضغطة تفتح الأداة وتُسجّل اللي في الحافظة. */
+class ClipboardWidgetProvider : android.appwidget.AppWidgetProvider() {
+
+    override fun onUpdate(context: Context, manager: android.appwidget.AppWidgetManager, ids: IntArray) {
+        for (id in ids) render(context, manager, id)
+    }
+
+    companion object {
+        fun render(ctx: Context, manager: android.appwidget.AppWidgetManager, id: Int) {
+            val views = android.widget.RemoteViews(ctx.packageName, R.layout.widget_clipboard)
+            val i = Intent(ctx, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_TOOLS)
+                putExtra(MainActivity.EXTRA_SUBTAB, "clipboard")
+            }
+            val pi = android.app.PendingIntent.getActivity(
+                ctx,
+                id * 100 + 11,
+                i,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.wclipb_root, pi)
+            manager.updateAppWidget(id, views)
+        }
+    }
+}
+
+/** ٥٫٤١: أداة «حافظة النصوص» — شاشة الفولدر «النصوص المنسوخة» اللي جواه ملف واحد. */
+@Composable
+fun ClipboardPane(onClose: () -> Unit) {
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+
+    var opened by remember { mutableStateOf(false) }
+    var entries by remember { mutableStateOf<List<ClipEntry>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var query by remember { mutableStateOf("") }
+    var appliedQuery by remember { mutableStateOf("") }
+    var lineMode by remember { mutableStateOf(ClipPrefs.lines(context)) }
+    var tapCopy by remember { mutableStateOf(ClipPrefs.tapCopy(context)) }
+    var editing by remember { mutableStateOf<ClipEntry?>(null) }
+
+    fun reload() {
+        scope.launch {
+            entries = withContext(Dispatchers.IO) { ClipStore.load(context) }
+            loading = false
+        }
+    }
+
+    // أول ما الأداة تفتح: نسجّل اللي في الحافظة (لو الحفظ التلقائي شغال) وبعدين نقرأ الملف
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            val added = runCatching { ClipStore.autoCapture(context) }.getOrNull()
+            if (added != null) {
+                withContext(Dispatchers.Main) {
+                    ToastCompat.show(context, "اتحفظ نص جديد من الحافظة ✓")
+                }
+            }
+        }
+        reload()
+    }
+
+    // بحث بعد مهلة قصيرة (debounce) عشان يبقى سريع مع نصوص كتير
+    LaunchedEffect(query) {
+        delay(220)
+        appliedQuery = query.trim()
+    }
+
+    suspend fun undoDelete(before: List<ClipEntry>, msg: String) {
+        val res = snackbar.showSnackbar(
+            message = msg,
+            actionLabel = "تراجع",
+            withDismissAction = true,
+            duration = SnackbarDuration.Long
+        )
+        if (res == SnackbarResult.ActionPerformed) {
+            withContext(Dispatchers.IO) { ClipStore.restore(context, before) }
+            reload()
+        }
+    }
+
+    fun copyEntry(e: ClipEntry) {
+        ClipStore.copyToClipboard(context, e.text)
+        ToastCompat.show(context, "اتنسخ")
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            if (!opened) {
+                // ---------- شاشة الفولدر: فولدر واحد اسمه «النصوص المنسوخة» جواه ملف واحد
+                Column(Modifier.fillMaxSize().padding(12.dp)) {
+                    Card(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { opened = true },
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("📁", fontSize = 34.sp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("النصوص المنسوخة", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    if (loading) "…" else "ملف واحد • ${entries.size} نص محفوظ",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                Text(
+                                    "دوس تفتح الملف — كل نص بتنسخه بيتضاف هنا بالترتيب.",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                            Text("›", fontSize = 26.sp)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "طرق الحفظ: أول ما تفتح دفتري أو الأداة (حفظ تلقائي)، زرار «حفظ من الحافظة» جوه الملف، " +
+                            "أو «شارك ← حفظ في حافظة النصوص» من أي تطبيق.",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            } else {
+                // ---------- الملف: كل النصوص بالترتيب + المثبتة فوق + بحث + عدد السطور
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { opened = false }) { Text("‹ الفولدر") }
+                    Text(
+                        "النصوص المنسوخة",
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        "${entries.size} نص",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TextButton(onClick = {
+                        val raw = ClipStore.readClipboard(context)
+                        if (raw.isNullOrBlank()) {
+                            ToastCompat.show(context, "الحافظة فاضية", true)
+                        } else {
+                            scope.launch {
+                                val e = withContext(Dispatchers.IO) { ClipStore.add(context, raw) }
+                                if (e != null) {
+                                    ToastCompat.show(context, "اتحفظ ✓")
+                                    reload()
+                                } else if (ClipPrefs.ignoreSecrets(context) && ClipStore.looksLikeSecret(raw)) {
+                                    ToastCompat.show(context, "اتجاهل: شكله كلمة مرور أو كود تحقق", true)
+                                } else {
+                                    ToastCompat.show(context, "النص ده محفوظ لسه")
+                                }
+                            }
+                        }
+                    }) { Text("📋 حفظ من الحافظة") }
+                    TextButton(onClick = {
+                        if (entries.isEmpty()) {
+                            ToastCompat.show(context, "مفيش نصوص تتمسح")
+                            return@TextButton
+                        }
+                        val before = entries
+                        scope.launch {
+                            withContext(Dispatchers.IO) { ClipStore.clear(context) }
+                            reload()
+                            undoDelete(before, "اتمسح كل النصوص")
+                        }
+                    }) { Text("🗑 مسح الكل", color = MaterialTheme.colorScheme.error) }
+                }
+
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("ابحث في النصوص المنسوخة") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                )
+
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("عدد السطور:", style = MaterialTheme.typography.labelSmall)
+                    for ((id, label) in listOf(
+                        "1" to "١", "2" to "٢", "3" to "٣", "4" to "٤", "all" to "النص كامل"
+                    )) {
+                        FilterChip(
+                            selected = lineMode == id,
+                            onClick = {
+                                lineMode = id
+                                ClipPrefs.setLines(context, id)
+                            },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+
+                val pinnedList = entries.filter { it.pinned }
+                val shown = if (appliedQuery.isEmpty()) {
+                    entries
+                } else {
+                    entries.filter { ArText.matches(it.text, appliedQuery) }
+                }
+
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (appliedQuery.isEmpty() && pinnedList.isNotEmpty()) {
+                        item(key = "hdr_pin") {
+                            Text(
+                                "المثبتة",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                        }
+                        items(pinnedList, key = { "pin_" + it.id }) { e ->
+                            ClipCard(
+                                e = e,
+                                linesMode = lineMode,
+                                query = appliedQuery,
+                                tapCopy = tapCopy,
+                                onCopy = { copyEntry(e) },
+                                onEdit = { editing = e },
+                                onShare = { ClipStore.shareText(context, e.text) },
+                                onPin = {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) { ClipStore.setPinned(context, e.id, !e.pinned) }
+                                        reload()
+                                    }
+                                },
+                                onDelete = {
+                                    val before = entries
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) { ClipStore.delete(context, e.id) }
+                                        reload()
+                                        undoDelete(before, "اتحذف النص")
+                                    }
+                                }
+                            )
+                        }
+                        item(key = "hdr_all") {
+                            Text(
+                                "كل النصوص (بالترتيب — الأحدث تحت)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    if (shown.isEmpty()) {
+                        item(key = "empty") {
+                            Text(
+                                if (appliedQuery.isEmpty())
+                                    "لسه مفيش نصوص محفوظة — انسخ أي نص وارجع هنا أو دوس «حفظ من الحافظة»."
+                                else "مفيش نص فيه «$appliedQuery»",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        }
+                    }
+                    items(shown, key = { it.id }) { e ->
+                        ClipCard(
+                            e = e,
+                            linesMode = lineMode,
+                            query = appliedQuery,
+                            tapCopy = tapCopy,
+                            onCopy = { copyEntry(e) },
+                            onEdit = { editing = e },
+                            onShare = { ClipStore.shareText(context, e.text) },
+                            onPin = {
+                                scope.launch {
+                                    withContext(Dispatchers.IO) { ClipStore.setPinned(context, e.id, !e.pinned) }
+                                    reload()
+                                }
+                            },
+                            onDelete = {
+                                val before = entries
+                                scope.launch {
+                                    withContext(Dispatchers.IO) { ClipStore.delete(context, e.id) }
+                                    reload()
+                                    undoDelete(before, "اتحذف النص")
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+    }
+
+    val edit = editing
+    if (edit != null) {
+        ClipEditDialog(
+            entry = edit,
+            onDismiss = { editing = null },
+            onCopyAll = { text ->
+                ClipStore.copyToClipboard(context, text)
+                ToastCompat.show(context, "اتنسخ")
+            },
+            onSave = { text ->
+                editing = null
+                scope.launch {
+                    withContext(Dispatchers.IO) { ClipStore.updateText(context, edit.id, text) }
+                    reload()
+                    ToastCompat.show(context, "اتحفظ التعديل ✓")
+                }
+            }
+        )
+    }
+}
+
+/** كارت نص واحد: ضغطة = نسخ فوري («اتنسخ»)، ضغطتين = تعديل، و⋮ فيه نسخ/تعديل/مشاركة/تثبيت/حذف. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ClipCard(
+    e: ClipEntry,
+    linesMode: String,
+    query: String,
+    tapCopy: Boolean,
+    onCopy: () -> Unit,
+    onEdit: () -> Unit,
+    onShare: () -> Unit,
+    onPin: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var menu by remember { mutableStateOf(false) }
+    val maxLines = when (linesMode) {
+        "1" -> 1
+        "2" -> 2
+        "3" -> 3
+        "4" -> 4
+        else -> Int.MAX_VALUE
+    }
+    Card(
+        Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = { if (tapCopy) onCopy() else onEdit() },
+                onDoubleClick = { onEdit() }
+            ),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    (if (e.pinned) "📌 " else "") + Tools.stamp(e.time),
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                Box {
+                    Text(
+                        "⋮",
+                        fontSize = 20.sp,
+                        modifier = Modifier
+                            .clickable { menu = true }
+                            .padding(horizontal = 10.dp)
+                    )
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("📋 نسخ") },
+                            onClick = { menu = false; onCopy() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("✏️ تعديل") },
+                            onClick = { menu = false; onEdit() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("📤 مشاركة") },
+                            onClick = { menu = false; onShare() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (e.pinned) "📌 إلغاء التثبيت" else "📌 تثبيت") },
+                            onClick = { menu = false; onPin() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("🗑 حذف", color = MaterialTheme.colorScheme.error) },
+                            onClick = { menu = false; onDelete() }
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                highlight(e.text, query),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = maxLines,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/** تمييز كلمة البحث جوه النص. */
+private fun highlight(text: String, query: String): AnnotatedString {
+    if (query.isBlank()) return AnnotatedString(text)
+    return buildAnnotatedString {
+        var i = 0
+        val q = query
+        while (i < text.length) {
+            val at = text.indexOf(q, i, ignoreCase = true)
+            if (at < 0) {
+                append(text.substring(i))
+                break
+            }
+            if (at > i) append(text.substring(i, at))
+            pushStyle(SpanStyle(background = Color(0x66FFD54F)))
+            append(text.substring(at, at + q.length))
+            pop()
+            i = at + q.length
+        }
+    }
+}
+
+/** نافذة تعديل نص واحد: تحديد جزء ونسخه، أو «نسخ الكل»، والحفظ. */
+@Composable
+private fun ClipEditDialog(
+    entry: ClipEntry,
+    onDismiss: () -> Unit,
+    onCopyAll: (String) -> Unit,
+    onSave: (String) -> Unit
+) {
+    var text by remember(entry.id) { mutableStateOf(entry.text) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("تعديل النص") },
+        text = {
+            Column {
+                Text(
+                    Tools.stamp(entry.time),
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    minLines = 5,
+                    maxLines = 12,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    "تقدر تحدّد أي جزء من النص وتنسخه (اضغط مطوّل على الكلمة) أو تنسخ الكل.",
+                    style = MaterialTheme.typography.labelSmall
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = { onCopyAll(text) }) { Text("📋 نسخ الكل") }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = text.isNotBlank(),
+                onClick = { onSave(text) }
+            ) { Text("حفظ") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
+}

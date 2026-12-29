@@ -765,6 +765,7 @@ class BubbleService : Service() {
             "accounts" -> openTab(MainActivity.TAB_TOOLS, sub = "accounts")
             "myfiles" -> openTab(MainActivity.TAB_TOOLS, sub = "myfiles")
             "clip" -> openToolActivity(QuickClipActivity::class.java)
+            "clipboard" -> openTab(MainActivity.TAB_TOOLS, sub = "clipboard")
             "mic" -> toggleMicBubble()
             "hide" -> {
                 applicationContext
@@ -942,7 +943,7 @@ class BubbleService : Service() {
                     textSize = 11f
                     setPadding(dp(12), dp(4), dp(12), dp(2))
                 })
-                // ٥٫٣٦: المثبّتة كلها ظاهرة في صفوف (٤ في السطر) من غير تمرير أفقي، والطول يزيد مع عددهم
+                // ٥٫٤١: المثبّتة كلها ظاهرة في صفوف (٥ في السطر) من غير تمرير أفقي، والطول يزيد مع عددهم
                 val pinBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
                 var pi = 0
                 while (pi < favs.size) {
@@ -950,7 +951,7 @@ class BubbleService : Service() {
                         orientation = LinearLayout.HORIZONTAL
                         setPadding(dp(8), 0, dp(8), dp(3))
                     }
-                    for (c in 0 until 4) {
+                    for (c in 0 until 5) {
                         val idx = pi + c
                         if (idx < favs.size) {
                             val d = favs[idx]
@@ -959,7 +960,7 @@ class BubbleService : Service() {
                                 setTextColor(0xFFE9F2EE.toInt())
                                 textSize = 17f
                                 gravity = Gravity.CENTER
-                                setPadding(dp(4), dp(7), dp(4), dp(7))
+                                setPadding(dp(4), dp(9), dp(4), dp(9))
                                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                                 background = GradientDrawable().apply {
                                     cornerRadius = dp(16).toFloat()
@@ -979,7 +980,7 @@ class BubbleService : Service() {
                         }
                     }
                     pinBox.addView(row)
-                    pi += 4
+                    pi += 5
                 }
                 box.addView(pinBox)
             }
@@ -1032,7 +1033,7 @@ class BubbleService : Service() {
                         setPadding(dp(6), dp(2), dp(6), dp(2))
                     }
                     var c = 0
-                    while (c < 4) {
+                    while (c < 5) {
                         val idx = i + c
                         if (idx < list.size) {
                             val d = list[idx]
@@ -1041,7 +1042,7 @@ class BubbleService : Service() {
                                 setTextColor(0xFFE9F2EE.toInt())
                                 textSize = 10f
                                 gravity = Gravity.CENTER
-                                setPadding(dp(2), dp(6), dp(2), dp(6))
+                                setPadding(dp(2), dp(8), dp(2), dp(8))
                                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                                 background = GradientDrawable().apply {
                                     cornerRadius = dp(12).toFloat()
@@ -1056,13 +1057,13 @@ class BubbleService : Service() {
                             })
                         } else {
                             row.addView(android.view.View(this@BubbleService).apply {
-                                layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+                                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
                             })
                         }
                         c++
                     }
                     gridBox.addView(row)
-                    i += 4
+                    i += 5
                 }
             }
             box.addView(search)
@@ -1074,7 +1075,7 @@ class BubbleService : Service() {
             })
             val quickScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
             quickScroll.addView(gridBox)
-            val gridH: Int = if (BubbleTools.visible(this).size > 12) dp(360) else LinearLayout.LayoutParams.WRAP_CONTENT
+            val gridH: Int = if (BubbleTools.visible(this).size > 10) dp(400) else LinearLayout.LayoutParams.WRAP_CONTENT
             box.addView(
                 quickScroll,
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, gridH)
@@ -1103,7 +1104,7 @@ class BubbleService : Service() {
             })
         }
 
-        val params = overlayParams(dp(280), WindowManager.LayoutParams.WRAP_CONTENT, dp(8), dp(200))
+        val params = overlayParams(dp(260), WindowManager.LayoutParams.WRAP_CONTENT, dp(8), dp(200))
         menuParams = params
         menu = box
         runCatching { wm.addView(box, params) }
@@ -1210,7 +1211,7 @@ class BubbleService : Service() {
         val mp = menuParams ?: return
         val bp = bubbleParams ?: return
         val screen = screenSize()
-        val width = dp(190)
+        val width = menuWidthPx(screen.x)
         measure(m, width)
         val height = m.measuredHeight
         val onRight = bp.x + bp.width / 2 > screen.x / 2
@@ -1226,6 +1227,10 @@ class BubbleService : Service() {
         mp.height = if (height > 0) height else WindowManager.LayoutParams.WRAP_CONTENT
         runCatching { wm.updateViewLayout(m, mp) }
     }
+
+    /** ٥٫٤١: عرض منيو الفقاعة — يتوسّع أفقيًا ليكفي ٥ أزرار في الصف بنفس حجم الأزرار (مش تصغير). */
+    private fun menuWidthPx(screenWidth: Int): Int =
+        minOf(dp(260), (screenWidth - dp(8)).coerceAtLeast(dp(200)))
 
     private fun measure(view: View, widthPx: Int) {
         runCatching {
@@ -1433,7 +1438,8 @@ internal val allDests: List<BubbleDest> = listOf(
     BubbleDest("✂️", "قصاصة سريعة", "clip"),
     BubbleDest("🧾", "حاسبة الملاحظات", "calcnote"),
     BubbleDest("🧾", "حاسبة: ورقة جديدة", "calcnote_new"),
-    BubbleDest("📄", "PDF من صور", "imagespdf")
+    BubbleDest("📄", "PDF من صور", "imagespdf"),
+    BubbleDest("📋", "حافظة النصوص", "clipboard")
 )
 
 /** ضغطة «إغلاق» في إشعار الفقاعة. */

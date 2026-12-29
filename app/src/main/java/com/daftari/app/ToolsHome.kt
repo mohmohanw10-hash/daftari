@@ -71,6 +71,9 @@ fun ToolsHomeTab(initialSub: String, linkTick: Int = 0) {
     val use = remember { ExtraPrefs.toolUse(context).toMap() }
 
     val groups: List<Pair<String, List<ToolEntry>>> = listOf(
+        "جديد في ٥٫٤١" to listOf(
+            ToolEntry("clipboard", "حافظة النصوص", "📋", "كل النصوص المنسوخة في ملف واحد بالترتيب — ضغطة نسخ وتثبيت وبحث")
+        ),
         "جديد في ٥٫٣٦" to listOf(
             ToolEntry("imagespdf", "PDF من صور", "📄", "صور ← ملف PDF واحد: إنشاء وحفظ أو مشاركة")
         ),
@@ -283,6 +286,7 @@ fun ToolsHomeTab(initialSub: String, linkTick: Int = 0) {
                 "quickcontacts" -> key(linkTick) { QuickContactsPane(onClose = { open = "" }) }
                 "calcnote" -> Cn535Pane(onClose = { open = "" })
                 "imagespdf" -> ImagesToPdfScreen(onClose = { open = "" })
+                "clipboard" -> ClipboardPane(onClose = { open = "" })
                 "pricelist" -> PriceListPane(onClose = { open = "" })
                 "pomodoro" -> PomodoroPane()
                 "convert" -> ConverterPane()
