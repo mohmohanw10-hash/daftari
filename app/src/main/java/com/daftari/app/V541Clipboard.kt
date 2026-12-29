@@ -1,5 +1,16 @@
 package com.daftari.app
 
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.accessibility.AccessibilityEvent
+import androidx.core.app.NotificationCompat
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -106,6 +117,13 @@ object ClipPrefs {
     fun setLines(ctx: Context, v: String) {
         val m = if (v == "1" || v == "2" || v == "3" || v == "4" || v == "all") v else "2"
         sp(ctx).edit().putString("clip_lines", m).apply()
+    }
+
+    /** حفظ تلقائي فوري بإمكانية الوصول (اختياري — مقفول افتراضيًا). */
+    fun instantAccess(ctx: Context): Boolean = sp(ctx).getBoolean("clip_access", false)
+
+    fun setInstantAccess(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("clip_access", v).apply()
     }
 }
 
@@ -295,6 +313,11 @@ object ClipStore {
         runCatching {
             val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("دفتري", text))
+            // نسخة من جوه دفتري نفسها ما تتسجّلش تاني بالحفظ الفوري
+            sp(ctx).edit()
+                .putString("clip_self_copy", text.trim())
+                .putLong("clip_self_copy_at", System.currentTimeMillis())
+                .apply()
         }
     }
 
@@ -378,6 +401,8 @@ fun ClipboardPane(onClose: () -> Unit) {
     var lineMode by remember { mutableStateOf(ClipPrefs.lines(context)) }
     var tapCopy by remember { mutableStateOf(ClipPrefs.tapCopy(context)) }
     var editing by remember { mutableStateOf<ClipEntry?>(null) }
+    var showAccess by remember { mutableStateOf(false) }
+    var accessRunning by remember { mutableStateOf(ClipPrefs.instantAccess(context) && ClipAccess.enabled(context)) }
 
     fun reload() {
         scope.launch {
@@ -460,6 +485,13 @@ fun ClipboardPane(onClose: () -> Unit) {
                             "أو «شارك ← حفظ في حافظة النصوص» من أي تطبيق.",
                         style = MaterialTheme.typography.labelSmall
                     )
+                    Spacer(Modifier.height(6.dp))
+                    TextButton(onClick = { showAccess = true }) {
+                        Text(
+                            if (accessRunning) "⚡ الحفظ الفوري شغال (إمكانية الوصول)"
+                            else "⚡ حفظ فوري تلقائي (إمكانية الوصول) — اختياري"
+                        )
+                    }
                 }
             } else {
                 // ---------- الملف: كل النصوص بالترتيب + المثبتة فوق + بحث + عدد السطور
@@ -643,6 +675,15 @@ fun ClipboardPane(onClose: () -> Unit) {
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 
+    if (showAccess) {
+        ClipAccessHelpDialog(
+            onDismiss = {
+                showAccess = false
+                accessRunning = ClipPrefs.instantAccess(context) && ClipAccess.enabled(context)
+            }
+        )
+    }
+
     val edit = editing
     if (edit != null) {
         ClipEditDialog(
@@ -812,6 +853,252 @@ private fun ClipEditDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
+}
+
+
+/**
+ * ٥٫٤١: «حفظ تلقائي فوري» بإمكانية الوصول (اختياري — مقفول افتراضيًا).
+ * خدمة Accessibility بتسمع أحداث النسخ/التحديد وبتقرا الحافظة أول ما تتغير وتحفظ النص على طول،
+ * وبتطلع إشعار «📋 اتسجل في حافظة النصوص» فيه «تراجع» و«حفظ».
+ * من غيرها كل حاجة شغالة عادي: الحفظ بيحصل أول ما تفتح دفتري أو الفقاعة أو الأداة.
+ */
+object ClipAccess {
+
+    private fun sp(ctx: Context) = ctx.applicationContext
+        .getSharedPreferences("daftari_settings", Context.MODE_PRIVATE)
+
+    /** الخدمة وصّلت فعليًا (النظام شبّكها). */
+    fun markService(on: Boolean, ctx: Context) {
+        runCatching { sp(ctx).edit().putBoolean("clip_access_connected", on).apply() }
+    }
+
+    fun serviceConnected(ctx: Context): Boolean =
+        runCatching { sp(ctx).getBoolean("clip_access_connected", false) }.getOrDefault(false)
+
+    /** هل خدمة إمكانية الوصول مفعّلة من إعدادات النظام؟ */
+    fun enabled(ctx: Context): Boolean {
+        val list = runCatching {
+            val am = ctx.applicationContext
+                .getSystemService(Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager
+            am?.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+        }.getOrNull()
+        if (list != null) {
+            val hit = list.any { info ->
+                val si = info.resolveInfo?.serviceInfo
+                si != null && si.packageName == ctx.packageName &&
+                    si.name == ClipAccessibilityService::class.java.name
+            }
+            if (hit) return true
+        }
+        return serviceConnected(ctx)
+    }
+
+    /** فتح Settings → Accessibility. */
+    fun openSettings(ctx: Context) {
+        runCatching {
+            ctx.applicationContext.startActivity(
+                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        }
+    }
+}
+
+/** ٥٫٤١: خدمة Accessibility الاختيارية — بتراقب النسخ وتحفظ النص فورًا. */
+class ClipAccessibilityService : AccessibilityService() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val checkTask = Runnable { checkClipboard() }
+    private var lastCheck = 0L
+    private var lastSeen = ""
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        ClipAccess.markService(true, this)
+        // نسيب اللي في الحافظة وقت التفعيل — نمسك اللي يتنسخ بعد كده بس
+        lastSeen = ClipStore.readClipboard(this)?.trim().orEmpty()
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null) return
+        try {
+            if (!ClipPrefs.instantAccess(this)) return
+            val t = event.eventType
+            val relevant = t == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED ||
+                t == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+                t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                t == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
+                t == AccessibilityEvent.TYPE_VIEW_CLICKED
+            if (!relevant) return
+            val now = System.currentTimeMillis()
+            if (now - lastCheck < 400L) return
+            lastCheck = now
+            handler.removeCallbacks(checkTask)
+            handler.postDelayed(checkTask, 130L)
+        } catch (e: Throwable) {
+        }
+    }
+
+    private fun checkClipboard() {
+        try {
+            if (!ClipPrefs.instantAccess(this)) return
+            val text = ClipStore.readClipboard(this)?.trim().orEmpty()
+            if (text.isEmpty() || text == lastSeen) return
+            val sp = getSharedPreferences("daftari_settings", Context.MODE_PRIVATE)
+            val selfCopy = sp.getString("clip_self_copy", "") ?: ""
+            if (text == selfCopy) {
+                lastSeen = text
+                return
+            }
+            lastSeen = text
+            val e = ClipStore.add(this, text) ?: return
+            ClipNotif.showSaved(this, e)
+        } catch (e: Throwable) {
+        }
+    }
+
+    override fun onInterrupt() {}
+
+    override fun onDestroy() {
+        handler.removeCallbacks(checkTask)
+        ClipAccess.markService(false, this)
+        super.onDestroy()
+    }
+}
+
+/** ٥٫٤١: إشعار «📋 اتسجل في حافظة النصوص» مع «تراجع» و«حفظ». */
+object ClipNotif {
+
+    const val CHANNEL = "clip_saved_v541"
+    const val ID = 9184
+    const val ACTION_UNDO = "com.daftari.app.CLIP_UNDO"
+    const val ACTION_KEEP = "com.daftari.app.CLIP_KEEP"
+    const val EXTRA_ID = "clip_id"
+
+    private fun flags() = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+
+    private fun ensureChannel(ctx: Context) {
+        runCatching {
+            if (android.os.Build.VERSION.SDK_INT < 26) return
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            if (nm.getNotificationChannel(CHANNEL) != null) return
+            val ch = NotificationChannel(
+                CHANNEL,
+                "حافظة النصوص — حفظ فوري",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "إشعار لما نص يتسجل تلقائيًا في حافظة النصوص (حفظ تلقائي فوري)"
+                setShowBadge(false)
+            }
+            nm.createNotificationChannel(ch)
+        }
+    }
+
+    fun showSaved(ctx: Context, e: ClipEntry) {
+        runCatching {
+            ensureChannel(ctx)
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val open = PendingIntent.getActivity(
+                ctx,
+                9184,
+                Intent(ctx, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_TOOLS)
+                    putExtra(MainActivity.EXTRA_SUBTAB, "clipboard")
+                },
+                flags()
+            )
+            val undo = PendingIntent.getBroadcast(
+                ctx,
+                9185,
+                Intent(ctx, ClipNotifReceiver::class.java)
+                    .setAction(ACTION_UNDO)
+                    .putExtra(EXTRA_ID, e.id),
+                flags()
+            )
+            val keep = PendingIntent.getBroadcast(
+                ctx,
+                9186,
+                Intent(ctx, ClipNotifReceiver::class.java).setAction(ACTION_KEEP),
+                flags()
+            )
+            val preview = e.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty().take(80)
+            val n = NotificationCompat.Builder(ctx, CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_menu_edit)
+                .setContentTitle("📋 اتسجل في حافظة النصوص")
+                .setContentText(preview)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(preview))
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setContentIntent(open)
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "تراجع", undo)
+                .addAction(android.R.drawable.ic_menu_save, "حفظ", keep)
+                .build()
+            nm.notify(ID, n)
+        }
+    }
+
+    fun cancel(ctx: Context) {
+        runCatching {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.cancel(ID)
+        }
+    }
+}
+
+/** ٥٫٤١: أزرار إشعار «اتسجل في حافظة النصوص» — «تراجع» بيشيل النص، و«حفظ» بيقفله ويسيبه. */
+class ClipNotifReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        try {
+            if (intent.action == ClipNotif.ACTION_UNDO) {
+                val id = intent.getStringExtra(ClipNotif.EXTRA_ID)
+                if (!id.isNullOrBlank()) ClipStore.delete(context, id)
+            }
+            ClipNotif.cancel(context)
+        } catch (e: Exception) {
+        }
+    }
+}
+
+/** ٥٫٤١: شاشة تعليمات تفعيل «الحفظ التلقائي الفوري (إمكانية الوصول)». */
+@Composable
+fun ClipAccessHelpDialog(onDismiss: () -> Unit) {
+
+    val context = LocalContext.current
+    val running = ClipPrefs.instantAccess(context) && ClipAccess.enabled(context)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("⚡ الحفظ التلقائي الفوري (إمكانية الوصول)") },
+        text = {
+            Column {
+                Text(
+                    if (running) "الحالة: الخدمة مشغّلة ✓ — أي نص تنسخه في أي تطبيق بيتسجل على طول."
+                    else "الحالة: مقفولة (اختياري). من غيرها كل حاجة شغالة عادي — الحفظ بيحصل أول ما تفتح دفتري أو الفقاعة.",
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "خطوات التفعيل:\n" +
+                        "1. دوس «Open accessibility settings» تحت — بتفتح Settings → Accessibility.\n" +
+                        "2. دوّر على «دفتري» → «حفظ تلقائي فوري — حافظة النصوص» ودوس عليه.\n" +
+                        "3. شغّل المفتاح (On) ووافق على الرسالة.\n" +
+                        "4. ارجع لدفتري — وشغّل كمان «حفظ تلقائي فوري (إمكانية الوصول)» من الإعدادات ← حافظة النصوص.\n\n" +
+                        "بعد كده: أي نص تنسخه في أي تطبيق يتسجّل فورًا، ويجيلك إشعار «📋 اتسجل في حافظة النصوص» فيه زرّين: «حفظ» و«تراجع» (يرجّع الحفظ).",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                ClipAccess.openSettings(context)
+            }) { Text("Open accessibility settings") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("تم") }
         }
     )
 }

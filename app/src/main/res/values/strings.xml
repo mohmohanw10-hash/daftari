@@ -34,4 +34,5 @@
     <string name="widget_images_pdf_desc">PDF من صور: يفتح الأداة على طول</string>
     <string name="widget_vip_contacts_desc">جهات الاتصال الهامة جدًا: اتصال وواتساب بضغطة</string>
     <string name="widget_clipboard_desc">حافظة النصوص: يفتح الأداة ويسجل اللي في الحافظة</string>
+    <string name="clip_access_desc">حفظ تلقائي فوري: يراقب النسخ ويحفظ النص على طول في حافظة النصوص — اختياري ومقفول افتراضيًا.</string>
 </resources>

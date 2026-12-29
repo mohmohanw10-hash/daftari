@@ -728,6 +728,25 @@
                 android:resource="@xml/images_pdf_widget_info" />
         </receiver>
 
+        <!-- ٥٫٤١: خدمة إمكانية الوصول الاختيارية — حفظ تلقائي فوري للحافظة (مقفولة افتراضيًا) -->
+        <service
+            android:name=".ClipAccessibilityService"
+            android:exported="true"
+            android:label="حفظ تلقائي فوري — حافظة النصوص"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/clip_accessibility_config" />
+        </service>
+
+        <!-- ٥٫٤١: أزرار إشعار «اتسجل في حافظة النصوص» (حفظ / تراجع) -->
+        <receiver
+            android:name=".ClipNotifReceiver"
+            android:exported="false" />
+
         <!-- ٥٫٤١: «حفظ في حافظة النصوص» — استقبال نص مشترك من أي تطبيق -->
         <activity
             android:name=".ClipSaveActivity"
