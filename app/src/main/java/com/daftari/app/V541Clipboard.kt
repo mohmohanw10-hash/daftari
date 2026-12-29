@@ -151,18 +151,31 @@ data class ClipEntry(
     val pinned: Boolean = false
 )
 
-/** تخزين النصوص المنسوخة — ملف واحد (clips.jsonl) بأسطر JSON، إضافة في الآخر بس. */
+/**
+ * تخزين النصوص المنسوخة — ٥٫٤٤: كل نص محفوظ في ملف JSON مستقل جوه files/clipboard/entries/
+ * باسم المعرّف بتاعه. كل نسخة بتكتب ملف جديد لوحدها، فمستحيل حفظ نص يمسح أو يستبدل اللي قبله،
+ * والقراءة بتجمّع كل الملفات وترتّبها بالوقت. الملف القديم clips.jsonl (٥٫٤١–٥٫٤٣) بيتنقل تلقائيًا.
+ */
 object ClipStore {
 
     const val MAX_LEN = 50_000
     private const val TRUNC_NOTE = "\n… (اتقصّ النص — كان أطول من ٥٠ ألف حرف)"
+
+    /** نتيجة محاولة الحفظ — بتفرّق بين المحفوظ والمكرر والمتجاهل. */
+    data class AddResult(val entry: ClipEntry?, val duplicate: Boolean = false, val secret: Boolean = false)
 
     private fun sp(ctx: Context) = ctx.applicationContext
         .getSharedPreferences("daftari_settings", Context.MODE_PRIVATE)
 
     fun dir(ctx: Context): File = File(ctx.applicationContext.filesDir, "clipboard").apply { mkdirs() }
 
+    /** الملف القديم (٥٫٤١–٥٫٤٣) — للترحيل والنسخ الاحتياطي بس. */
     fun file(ctx: Context): File = File(dir(ctx), "clips.jsonl")
+
+    /** ٥٫٤٤: مجلد ملفات النصوص — ملف لكل نص باسم معرّفه. */
+    private fun entriesDir(ctx: Context): File = File(dir(ctx), "entries").apply { mkdirs() }
+
+    private fun entryFile(ctx: Context, id: String): File = File(entriesDir(ctx), "$id.json")
 
     private fun pinsFile(ctx: Context): File = File(dir(ctx), "pins.txt")
 
@@ -195,26 +208,53 @@ object ClipStore {
         runCatching { pinsFile(ctx).writeText(pins.joinToString("\n")) }
     }
 
-    /** كل النصوص بالترتيب (الأقدم فوق والأحدث تحت) + علامة التثبيت. */
-    fun load(ctx: Context): List<ClipEntry> {
-        val f = file(ctx)
-        if (!f.exists()) return emptyList()
-        val pins = readPins(ctx)
-        val out = ArrayList<ClipEntry>()
+    /** ٥٫٤٤: ترحيل الملف القديم clips.jsonl لملف لكل نص — مرة واحدة، والقديم يفضل نسخة احتياطية. */
+    @Synchronized
+    private fun migrateLegacy(ctx: Context) {
+        val legacy = file(ctx)
+        if (!legacy.exists()) return
         runCatching {
-            f.forEachLine { line ->
-                val s = line.trim()
-                if (s.isNotEmpty()) {
+            val ed = entriesDir(ctx)
+            legacy.forEachLine { line ->
+                val l = line.trim()
+                if (l.isNotEmpty()) {
                     runCatching {
-                        val o = JSONObject(s)
+                        val o = JSONObject(l)
                         val id = o.optString("id", "")
                         val text = o.optString("x", "")
                         if (id.isNotEmpty() && text.isNotEmpty()) {
+                            val f = File(ed, "$id.json")
+                            if (!f.exists()) f.writeText(l)
+                        }
+                    }
+                }
+            }
+            val done = File(dir(ctx), "clips-old.jsonl")
+            runCatching { if (done.exists()) done.delete() }
+            legacy.renameTo(done)
+        }
+    }
+
+    /** كل النصوص بالترتيب (الأقدم فوق والأحدث تحت) + علامة التثبيت. */
+    fun load(ctx: Context): List<ClipEntry> {
+        migrateLegacy(ctx)
+        val pins = readPins(ctx)
+        val out = ArrayList<ClipEntry>()
+        runCatching {
+            entriesDir(ctx).listFiles()?.forEach { f ->
+                if (!f.isFile || !f.name.endsWith(".json")) return@forEach
+                runCatching {
+                    val raw = f.readText().trim()
+                    if (raw.isNotEmpty()) {
+                        val o = JSONObject(raw)
+                        val text = o.optString("x", "")
+                        if (text.isNotEmpty()) {
+                            val id = o.optString("id", f.name.removeSuffix(".json"))
                             out.add(
                                 ClipEntry(
                                     id = id,
                                     text = text,
-                                    time = o.optLong("t", 0L),
+                                    time = o.optLong("t", f.lastModified()),
                                     pinned = pins.contains(id)
                                 )
                             )
@@ -223,6 +263,7 @@ object ClipStore {
                 }
             }
         }
+        out.sortBy { it.time }
         return out
     }
 
@@ -234,29 +275,58 @@ object ClipStore {
         return o.toString()
     }
 
-    /** إضافة في آخر الملف (append) — مش بتعيد كتابة الملف كله. */
-    @Synchronized
-    fun add(ctx: Context, raw: String, time: Long = System.currentTimeMillis()): ClipEntry? {
-        var text = raw.trim()
-        if (text.isEmpty()) return null
-        if (ClipPrefs.ignoreSecrets(ctx) && looksLikeSecret(text)) return null
-        if (text.length > MAX_LEN) text = text.substring(0, MAX_LEN) + TRUNC_NOTE
-        val last = load(ctx).lastOrNull()
-        if (last != null && last.text == text && time - last.time in 0L..60_000L) return null
-        val e = ClipEntry(id = UUID.randomUUID().toString(), text = text, time = time)
-        return runCatching {
-            file(ctx).appendText(lineOf(e) + "\n")
-            e
-        }.getOrNull()
+    /** ٥٫٤٤: هل النص ده محفوظ قبل كده خالص (أي وقت — مش آخر دقيقة بس)؟ */
+    fun isStoredText(ctx: Context, text: String): Boolean {
+        val t = text.trim()
+        if (t.isEmpty()) return false
+        return load(ctx).any { it.text == t }
     }
+
+    /** كتابة ملف نص واحد: كتابة لملف مؤقت وبعدين إعادة تسمية — عشان الملف ما يتقصّش لو التطبيق اتقفل في النص. */
+    private fun writeEntry(ctx: Context, e: ClipEntry) {
+        runCatching {
+            val ed = entriesDir(ctx)
+            val f = entryFile(ctx, e.id)
+            val tmp = File(ed, e.id + ".tmp")
+            tmp.writeText(lineOf(e))
+            if (f.exists()) f.delete()
+            tmp.renameTo(f)
+        }
+    }
+
+    /**
+     * ٥٫٤٤: إضافة نص — ملف جديد لوحده، مستحيل يمسح اللي قبله.
+     * منع المكرر خالص: لو نفس النص محفوظ قبل كده (مهما كان الوقت) يرجع duplicate = true من غير ما يتضاف تاني.
+     */
+    @Synchronized
+    fun addChecked(ctx: Context, raw: String, time: Long = System.currentTimeMillis()): AddResult {
+        var text = raw.trim()
+        if (text.isEmpty()) return AddResult(null)
+        if (ClipPrefs.ignoreSecrets(ctx) && looksLikeSecret(text)) return AddResult(null, secret = true)
+        if (text.length > MAX_LEN) text = text.substring(0, MAX_LEN) + TRUNC_NOTE
+        val all = load(ctx)
+        if (all.any { it.text == text }) return AddResult(null, duplicate = true)
+        val lastT = all.maxOfOrNull { it.time } ?: 0L
+        val t = if (time <= lastT) lastT + 1 else time
+        val e = ClipEntry(id = UUID.randomUUID().toString(), text = text, time = t)
+        writeEntry(ctx, e)
+        return if (entryFile(ctx, e.id).exists()) AddResult(e) else AddResult(null)
+    }
+
+    /** إضافة نص (يرجع النص المحفوظ أو null لو مكرر/متجاهل/فاضي). */
+    fun add(ctx: Context, raw: String, time: Long = System.currentTimeMillis()): ClipEntry? =
+        addChecked(ctx, raw, time).entry
 
     private fun rewrite(ctx: Context, list: List<ClipEntry>) {
         runCatching {
-            val f = file(ctx)
-            val tmp = File(dir(ctx), "clips.tmp")
-            tmp.writeText(list.joinToString("\n") { lineOf(it) } + if (list.isEmpty()) "" else "\n")
-            if (f.exists()) f.delete()
-            tmp.renameTo(f)
+            val ed = entriesDir(ctx)
+            val keep = list.map { it.id + ".json" }.toSet()
+            ed.listFiles()?.forEach { f ->
+                if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp")) && f.name !in keep) {
+                    runCatching { f.delete() }
+                }
+            }
+            list.forEach { writeEntry(ctx, it) }
         }
     }
 
@@ -279,23 +349,43 @@ object ClipStore {
 
     @Synchronized
     fun delete(ctx: Context, id: String) {
-        val list = load(ctx).filter { it.id != id }
-        rewrite(ctx, list)
+        runCatching { entryFile(ctx, id).delete() }
         val pins = readPins(ctx).toMutableSet()
         if (pins.remove(id)) writePins(ctx, pins)
     }
 
+    /** ٥٫٤٤: حذف أكتر من نص مرة واحدة (التحديد المتعدد). */
+    @Synchronized
+    fun deleteAll(ctx: Context, ids: Set<String>) {
+        if (ids.isEmpty()) return
+        ids.forEach { id -> runCatching { entryFile(ctx, id).delete() } }
+        val pins = readPins(ctx).toMutableSet()
+        var changed = false
+        ids.forEach { if (pins.remove(it)) changed = true }
+        if (changed) writePins(ctx, pins)
+    }
+
     @Synchronized
     fun clear(ctx: Context) {
+        runCatching {
+            entriesDir(ctx).listFiles()?.forEach { f -> runCatching { f.delete() } }
+        }
         runCatching { file(ctx).delete() }
+        runCatching { File(dir(ctx), "clips-old.jsonl").delete() }
         runCatching { pinsFile(ctx).delete() }
     }
 
-    /** استرجاع نسخة سابقة (للتراجع بعد الحذف/المسح). */
+    /**
+     * ٥٫٤٤: استرجاع نسخة سابقة (للتراجع بعد الحذف/المسح) — بيدمج مع اللي موجود حاليًا
+     * بدل ما يستبدل الملف كله، عشان نسخة قديمة في الرام ما تمسحش نصوص اتسجلت بعدها.
+     */
     @Synchronized
     fun restore(ctx: Context, entries: List<ClipEntry>) {
-        rewrite(ctx, entries)
-        writePins(ctx, entries.filter { it.pinned }.map { it.id }.toSet())
+        val current = load(ctx)
+        val curIds = current.map { it.id }.toSet()
+        val merged = current + entries.filter { it.id !in curIds }
+        rewrite(ctx, merged)
+        writePins(ctx, merged.filter { it.pinned }.map { it.id }.toSet())
     }
 
     /** قراءة نص الحافظة الحالي (لازم التطبيق يكون في المقدمة — قيد أندرويد ١٠+). */
@@ -368,13 +458,15 @@ class ClipSaveActivity : ComponentActivity() {
             if (raw.isBlank()) {
                 ToastCompat.show(this, "مفيش نص في المشاركة", true)
             } else {
-                val e = ClipStore.add(applicationContext, raw)
-                if (e != null) {
+                val res = ClipStore.addChecked(applicationContext, raw)
+                if (res.entry != null) {
                     ToastCompat.show(this, "اتحفظ في حافظة النصوص ✓")
-                } else if (ClipPrefs.ignoreSecrets(applicationContext) && ClipStore.looksLikeSecret(raw)) {
+                } else if (res.duplicate) {
+                    ToastCompat.show(this, "النص ده محفوظ قبل كده ✓")
+                } else if (res.secret) {
                     ToastCompat.show(this, "اتجاهل: شكله كلمة مرور أو كود تحقق", true)
                 } else {
-                    ToastCompat.show(this, "النص ده محفوظ لسه")
+                    ToastCompat.show(this, "مفيش نص يتحفظ")
                 }
             }
         }
@@ -425,6 +517,8 @@ fun ClipboardPane(onClose: () -> Unit) {
     var sortMode by remember { mutableStateOf(ClipPrefs.sortOrder(context)) }
     var tapCopy by remember { mutableStateOf(ClipPrefs.tapCopy(context)) }
     var editing by remember { mutableStateOf<ClipEntry?>(null) }
+    var selecting by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showAccess by remember { mutableStateOf(false) }
     var showDiag by remember { mutableStateOf(false) }
     var accessOn by remember { mutableStateOf(ClipAccess.enabled(context)) }
@@ -501,6 +595,10 @@ fun ClipboardPane(onClose: () -> Unit) {
                     if (loading) "…" else "${entries.size} نص",
                     style = MaterialTheme.typography.labelSmall
                 )
+                TextButton(onClick = {
+                    selecting = !selecting
+                    selectedIds = emptySet()
+                }) { Text(if (selecting) "إلغاء التحديد" else "تحديد") }
                 TextButton(onClick = { showDiag = true }) { Text("ⓘ") }
             }
 
@@ -568,14 +666,16 @@ fun ClipboardPane(onClose: () -> Unit) {
                         ToastCompat.show(context, "الحافظة فاضية", true)
                     } else {
                         scope.launch {
-                            val e = withContext(Dispatchers.IO) { ClipStore.add(context, raw) }
-                            if (e != null) {
+                            val res = withContext(Dispatchers.IO) { ClipStore.addChecked(context, raw) }
+                            if (res.entry != null) {
                                 ToastCompat.show(context, "اتحفظ ✓")
                                 reload()
-                            } else if (ClipPrefs.ignoreSecrets(context) && ClipStore.looksLikeSecret(raw)) {
+                            } else if (res.duplicate) {
+                                ToastCompat.show(context, "النص ده محفوظ قبل كده ✓")
+                            } else if (res.secret) {
                                 ToastCompat.show(context, "اتجاهل: شكله كلمة مرور أو كود تحقق", true)
                             } else {
-                                ToastCompat.show(context, "النص ده محفوظ لسه")
+                                ToastCompat.show(context, "مفيش نص يتحفظ")
                             }
                         }
                     }
@@ -647,6 +747,62 @@ fun ClipboardPane(onClose: () -> Unit) {
                 }
             }
 
+            // ٥٫٤٤: شريط التحديد المتعدد — تختار أكتر من نص وتعمل عليهم إجراء جماعي
+            if (selecting) {
+                val selCount = selectedIds.size
+                val chosenList = entries.filter { selectedIds.contains(it.id) }.sortedWith(compareBy({ it.time }))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        "المختار: $selCount",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    TextButton(onClick = {
+                        selectedIds = if (entries.isNotEmpty() && selectedIds.size == entries.size) emptySet()
+                        else entries.map { it.id }.toSet()
+                    }) { Text(if (entries.isNotEmpty() && selectedIds.size == entries.size) "إلغاء الكل" else "تحديد الكل") }
+                    TextButton(enabled = selCount > 0, onClick = {
+                        if (chosenList.isEmpty()) return@TextButton
+                        ClipStore.copyToClipboard(context, chosenList.joinToString("\n") { it.text })
+                        ToastCompat.show(context, "اتنسخ $selCount نص")
+                        selecting = false
+                        selectedIds = emptySet()
+                    }) { Text("📋 نسخ الكل") }
+                    TextButton(enabled = selCount > 0, onClick = {
+                        val ids = selectedIds.toSet()
+                        if (ids.isEmpty()) return@TextButton
+                        scope.launch {
+                            withContext(Dispatchers.IO) { ids.forEach { ClipStore.setPinned(context, it, true) } }
+                            reload()
+                            ToastCompat.show(context, "اتثبت ${ids.size} نص ✓")
+                        }
+                    }) { Text("📌 تثبيت") }
+                    TextButton(enabled = selCount > 0, onClick = {
+                        if (chosenList.isEmpty()) return@TextButton
+                        ClipStore.shareText(context, chosenList.joinToString("\n") { it.text })
+                    }) { Text("📤 مشاركة") }
+                    TextButton(enabled = selCount > 0, onClick = {
+                        val ids = selectedIds.toSet()
+                        if (ids.isEmpty()) return@TextButton
+                        val before = entries
+                        scope.launch {
+                            withContext(Dispatchers.IO) { ClipStore.deleteAll(context, ids) }
+                            selectedIds = emptySet()
+                            selecting = false
+                            reload()
+                            undoDelete(before, "اتحذف ${ids.size} نص")
+                        }
+                    }) { Text("🗑 حذف", color = MaterialTheme.colorScheme.error) }
+                }
+            }
+
             val orderedAll = ordered(entries)
             val pinnedList = orderedAll.filter { it.pinned }
             val shown = if (appliedQuery.isEmpty()) {
@@ -673,6 +829,11 @@ fun ClipboardPane(onClose: () -> Unit) {
                     items(pinnedList, key = { "pin_" + it.id }) { e ->
                         ClipCard(
                             e = e,
+                            selectMode = selecting,
+                            selected = selectedIds.contains(e.id),
+                            onToggleSelect = {
+                                selectedIds = if (selectedIds.contains(e.id)) selectedIds - e.id else selectedIds + e.id
+                            },
                             linesMode = lineMode,
                             query = appliedQuery,
                             tapCopy = tapCopy,
@@ -718,6 +879,11 @@ fun ClipboardPane(onClose: () -> Unit) {
                 items(shown, key = { it.id }) { e ->
                     ClipCard(
                         e = e,
+                        selectMode = selecting,
+                        selected = selectedIds.contains(e.id),
+                        onToggleSelect = {
+                            selectedIds = if (selectedIds.contains(e.id)) selectedIds - e.id else selectedIds + e.id
+                        },
                         linesMode = lineMode,
                         query = appliedQuery,
                         tapCopy = tapCopy,
@@ -792,7 +958,10 @@ private fun ClipCard(
     onEdit: () -> Unit,
     onShare: () -> Unit,
     onPin: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    selectMode: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelect: () -> Unit = {}
 ) {
     var menu by remember { mutableStateOf(false) }
     val maxLines = when (linesMode) {
@@ -807,15 +976,19 @@ private fun ClipCard(
             Modifier
                 .fillMaxWidth()
                 .combinedClickable(
-                    onClick = { if (tapCopy) onCopy() else onEdit() },
-                    onLongClick = { menu = true },
-                    onDoubleClick = { onEdit() }
+                    onClick = { if (selectMode) onToggleSelect() else if (tapCopy) onCopy() else onEdit() },
+                    onLongClick = { if (!selectMode) menu = true },
+                    onDoubleClick = { if (!selectMode) onEdit() }
                 ),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            colors = CardDefaults.cardColors(
+                containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surfaceVariant
+            )
         ) {
             Column(Modifier.fillMaxWidth().padding(10.dp)) {
                 Text(
-                    (if (e.pinned) "📌 " else "") + Tools.stamp(e.time),
+                    (if (selectMode) (if (selected) "☑️ " else "⬜ ") else if (e.pinned) "📌 " else "") +
+                        Tools.stamp(e.time),
                     fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1082,6 +1255,8 @@ class ClipAccessibilityService : AccessibilityService() {
     private var lastPkg = ""
     private var selText: String? = null
     private var selAt = 0L
+    private var selRun: Runnable? = null
+    private var lastFocusedText = ""
     private var lastCaptureText = ""
     private var lastCaptureAt = 0L
     private var lastChangeAt = 0L
@@ -1179,6 +1354,13 @@ class ClipAccessibilityService : AccessibilityService() {
         }.getOrDefault("")
     }
 
+    /** ٥٫٤٤: النص الكامل من الحدث وإلا من الـnode المصدر (لو الحدث نصه فاضي). */
+    private fun eventFullText(e: AccessibilityEvent): String {
+        val t = eventText(e)
+        if (t.isNotEmpty()) return t
+        return runCatching { e.source?.text?.toString().orEmpty().trim() }.getOrDefault("")
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         try {
@@ -1188,9 +1370,17 @@ class ClipAccessibilityService : AccessibilityService() {
             if (pkg.isNotEmpty()) lastPkg = pkg
             when (event.eventType) {
                 AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> handleSelection(event, now)
+                AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> handleTextChanged(event, now)
+                AccessibilityEvent.TYPE_VIEW_FOCUSED -> {
+                    val t = eventFullText(event)
+                    if (t.isNotEmpty()) {
+                        lastFocusedText = t
+                        ClipAccess.recordDiag(this, "تركيز", pkg, "نص: " + t.take(40).replace("\n", " "))
+                    }
+                }
                 AccessibilityEvent.TYPE_VIEW_CLICKED -> handleClick(event)
             }
-            // ٥٫٤٣: فحص الحافظة مع أحداث إمكانية الوصول (كل ٣٠٠ مللي) كطريق تاني لو القراءة المباشرة اترفضت
+            // ٥٫٤٤: قراءة الحافظة من غير أي شرط تركيز/فلتر تطبيق — طريق إضافي بس (مش الأساس) لأن أندرويد ١٠+ ممكن يمنعها في الخلفية
             if (now - lastPollAt >= 300L) {
                 lastPollAt = now
                 val r = readClip("فحص حافظة", log = false)
@@ -1209,14 +1399,19 @@ class ClipAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** التحديد: لما يتكوّن تحديد نحفظه، ولما يتقفل (دوس «نسخ») ناخد اللي في الحافظة أو النص المحدد. */
+    /**
+     * ٥٫٤٤: التحديد نفسه هو مصدر النص — من غير الاعتماد على قراءة الحافظة.
+     * أول ما يتكوّن تحديد بنمسكه (selText)، ولو فضل واقف ثانية بنحفظه على طول،
+     * ولما يتقفل/يتعمله «نسخ» بنحفظ النص المحدد فورًا.
+     */
     private fun handleSelection(e: AccessibilityEvent, now: Long) {
         if (e.isPassword) return
-        val full = eventText(e)
-        if (full.isEmpty()) return
+        val full = eventFullText(e)
+        if (full.isNotEmpty()) lastFocusedText = full
         val from = e.fromIndex
         val to = e.toIndex
         if (from >= 0 && to >= 0 && from != to) {
+            if (full.isEmpty()) return
             val a = minOf(from, to).coerceIn(0, full.length)
             val b = maxOf(from, to).coerceIn(0, full.length)
             if (b > a) {
@@ -1224,25 +1419,66 @@ class ClipAccessibilityService : AccessibilityService() {
                 if (text.isNotEmpty() && text.length <= ClipStore.MAX_LEN) {
                     selText = text
                     selAt = now
-                    ClipAccess.recordDiag(this, "تحديد نص", lastPkg, "محدد: " + text.take(40).replace("\n", " "))
+                    ClipAccess.recordDiag(this, "تحديد نص", lastPkg, "نص: " + text.take(40).replace("\n", " "))
+                    // لو التحديد فضل ثابت ~٩٠٠ مللي (يعني المستخدم اختار وخلص) نمسكه كنسخ
+                    selRun?.let { runCatching { handler.removeCallbacks(it) } }
+                    val r = Runnable {
+                        try {
+                            if (!ClipPrefs.instantAccess(this)) return@Runnable
+                            val pending = selText
+                            if (!pending.isNullOrEmpty() && pending == text) {
+                                capture(pending)
+                                selText = null
+                            }
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    selRun = r
+                    handler.postDelayed(r, 900L)
                 }
             }
             return
         }
+        // التحديد اتقفل: النص المحدد هو اللي اتعمله نسخ — نحفظه من الحدث نفسه
+        selRun?.let { runCatching { handler.removeCallbacks(it) } }
+        selRun = null
         val pending = selText
-        if (!pending.isNullOrEmpty() && now - selAt in 0L..12000L) {
-            val r = readClip("قفل التحديد", log = true)
-            val c = r.text?.trim().orEmpty()
+        if (!pending.isNullOrEmpty() && now - selAt in 0L..30_000L) {
+            ClipAccess.recordDiag(this, "قفل التحديد", lastPkg, "نص: " + pending.take(40).replace("\n", " "))
             selText = null
-            if (c.isNotEmpty() && c != lastSeen) {
-                capture(c)
-            } else if (!r.allowed) {
-                capture(pending)
+            capture(pending)
+            return
+        }
+        // لو مفيش تحديد محفوظ: نجرّب الحافظة كطريق إضافي
+        val r = readClip("قفل التحديد", log = false)
+        val c = r.text?.trim().orEmpty()
+        if (c.isNotEmpty() && c != lastSeen) capture(c)
+    }
+
+    /** ٥٫٤٤: نص اتغير — نسجّله في التشخيص بالـpackage والنص؛ لو فيه تحديد بنمسكه زي التحديد العادي. */
+    private fun handleTextChanged(e: AccessibilityEvent, now: Long) {
+        if (e.isPassword) return
+        val full = eventFullText(e)
+        if (full.isNotEmpty()) {
+            lastFocusedText = full
+            ClipAccess.recordDiag(this, "نص اتغير", lastPkg, "نص: " + full.take(40).replace("\n", " "))
+        }
+        val from = e.fromIndex
+        val to = e.toIndex
+        if (from >= 0 && to >= 0 && from != to && full.isNotEmpty()) {
+            val a = minOf(from, to).coerceIn(0, full.length)
+            val b = maxOf(from, to).coerceIn(0, full.length)
+            if (b > a) {
+                val text = full.substring(a, b).trim()
+                if (text.isNotEmpty()) {
+                    selText = text
+                    selAt = now
+                }
             }
         }
     }
 
-    /** دوس «نسخ / نسخ الكل / Copy / نسخ النص»: نجرب الحافظة الأول وإلا ناخد آخر نص محدد. */
+    /** دوس «نسخ / نسخ الكل / Copy / نسخ النص»: نحفظ آخر نص محدد فورًا من غير ما نستنى الحافظة. */
     private fun handleClick(e: AccessibilityEvent) {
         val label = (eventText(e) + " " + (e.contentDescription?.toString().orEmpty())).lowercase()
         if (!label.contains("نسخ") && !label.contains("copy")) return
@@ -1250,17 +1486,19 @@ class ClipAccessibilityService : AccessibilityService() {
         handler.postDelayed({
             try {
                 if (!ClipPrefs.instantAccess(this)) return@postDelayed
+                selRun?.let { runCatching { handler.removeCallbacks(it) } }
+                selRun = null
                 val pending = selText
                 val r = readClip("بعد دوس نسخ", log = true)
                 val c = r.text?.trim().orEmpty()
                 val text = when {
-                    c.isNotEmpty() && c != lastSeen -> c
                     !pending.isNullOrEmpty() -> pending
+                    c.isNotEmpty() && c != lastSeen -> c
                     c.isNotEmpty() -> c
                     else -> ""
                 }
                 selText = null
-                if (text.isNotEmpty() && text != lastSeen) capture(text)
+                if (text.isNotEmpty()) capture(text)
             } catch (_: Throwable) {
             }
         }, 250L)
@@ -1282,7 +1520,15 @@ class ClipAccessibilityService : AccessibilityService() {
         lastCaptureText = text
         lastCaptureAt = now
         lastSeen = text
-        val e = ClipStore.add(this, text) ?: return
+        val res = ClipStore.addChecked(this, text)
+        val e = res.entry
+        if (e == null) {
+            if (res.duplicate) {
+                ClipAccess.recordDiag(this, "مكرر", lastPkg, "النص ده محفوظ قبل كده ✓")
+                runCatching { ToastCompat.show(this, "النص ده محفوظ قبل كده ✓") }
+            }
+            return
+        }
         ClipAccess.setLastCaptured(this, text)
         ClipAccess.recordDiag(this, "اتسجل نص", lastPkg, "✓ " + text.take(48).replace("\n", " "))
         ClipNotif.showSaved(this, e)
@@ -1295,6 +1541,7 @@ class ClipAccessibilityService : AccessibilityService() {
             clipListener?.let { owner -> clipManager?.removePrimaryClipChangedListener(owner) }
         }
         clipListener = null
+        selRun = null
         handler.removeCallbacksAndMessages(null)
         ClipAccess.markService(false, this)
         super.onDestroy()
@@ -1475,6 +1722,12 @@ fun ClipDiagDialog(onDismiss: () -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "آخر نص اتسجل: " + (if (lastCaptured.isBlank()) "— لسه مفيش" else lastCaptured.take(80)),
+                    style = MaterialTheme.typography.labelSmall
+                )
+                Spacer(Modifier.height(4.dp))
+                val storedCount = remember { ClipStore.load(context).size }
+                Text(
+                    "عدد النصوص المحفوظة: $storedCount",
                     style = MaterialTheme.typography.labelSmall
                 )
                 Spacer(Modifier.height(6.dp))

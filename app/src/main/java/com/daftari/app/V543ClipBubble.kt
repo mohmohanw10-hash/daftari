@@ -22,7 +22,7 @@ import androidx.core.app.ServiceCompat
 import kotlin.math.abs
 
 /**
- * ٥٫٤٣: فقاعة عائمة صغيرة ونصف شفافة خاصة بحافظة النصوص فوق كل التطبيقات.
+ * ٥٫٤٣–٥٫٤٤: فقاعة عائمة صغيرة ونصف شفافة خاصة بحافظة النصوص فوق كل التطبيقات (٥٫٤٤: نص حجمها ~٢٠dp).
  * اختيارية — تتفتح وتتقفل من إعدادات حافظة النصوص (أو من شاشة حافظة النصوص).
  * تتسحب وتفضل مكانها، وضغطة واحدة تفتح النصوص المنسوخة على طول.
  * مستقلة عن فقاعة دفتري الأساسية (مكان مختلف افتراضيًا) وما بتتعارضش معاها.
@@ -87,11 +87,11 @@ class ClipBubbleService : Service() {
     }
 
     private fun build() {
-        val size = dp(40)
+        val size = dp(20)
         val tv = TextView(this).apply {
             text = "📋"
             setTextColor(Color.WHITE)
-            textSize = 17f
+            textSize = 10f
             gravity = Gravity.CENTER
             includeFontPadding = false
             alpha = 0.58f
