@@ -172,7 +172,7 @@ data class IconShortcutDef(
 /** ٥٫٢١: اختصارات الضغط المطوّل على أيقونة دفتري — اختيار وترتيب ونشر ديناميكي. */
 object IconShortcuts {
 
-    const val MAX = 4
+    const val MAX = 6
     private const val PREFS = "daftari_icon_shortcuts"
 
     private fun sp(ctx: Context) =
@@ -198,7 +198,20 @@ object IconShortcuts {
         IconShortcutDef("quick_record", "تسجيل سريع", "🎙", R.drawable.ic_daf_mic, "daftari_quick_record") { ctx ->
             V56Shortcuts.quickRecordIntent(ctx)
         },
-        IconShortcutDef("searchall", "بحث شامل", "🔍", R.drawable.ic_daf_search, "v521_searchall") { ctx ->
+        // ٥٫٤٩: اختصارات جديدة للضغط المطوّل — المهام، التذكيرات، مفكرة اليوم، البحث الموحد
+        IconShortcutDef("tasks", "المهام", "🎯", R.drawable.ic_daf_tasks, "daftari_tasks") { ctx ->
+            Intent(ctx, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra(MainActivity.EXTRA_TASKS, true)
+            }
+        },
+        IconShortcutDef("reminders", "التذكيرات", "⏰", R.drawable.ic_daf_tasks, "daftari_reminders") { ctx ->
+            Intent(ctx, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra(MainActivity.EXTRA_REMINDERS, true)
+            }
+        },
+        IconShortcutDef("searchall", "البحث الموحد", "🔍", R.drawable.ic_daf_search, "daftari_searchall") { ctx ->
             toolsIntent(ctx, "searchall")
         },
         IconShortcutDef("pricelist", "قائمة أسعار", "🏷", R.drawable.ic_daf_note, "v521_pricelist") { ctx ->
@@ -228,7 +241,7 @@ object IconShortcuts {
         IconShortcutDef("alarms", "المنبهات", "⏰", R.drawable.ic_daf_tasks, "v521_alarms") { ctx ->
             toolsIntent(ctx, "alarms")
         },
-        IconShortcutDef("journal", "المفكرة اليومية", "📔", R.drawable.ic_daf_journal, "v521_journal") { ctx ->
+        IconShortcutDef("journal", "مفكرة اليوم", "📔", R.drawable.ic_daf_journal, "daftari_journal") { ctx ->
             Intent(ctx, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 putExtra(MainActivity.EXTRA_JOURNAL, true)
@@ -246,7 +259,9 @@ object IconShortcuts {
         }
     )
 
-    val defaultIds: List<String> = listOf("new_note", "quick_record")
+    val defaultIds: List<String> = listOf(
+        "new_note", "quick_record", "searchall", "tasks", "journal", "reminders"
+    )
 
     /** الاختيار المحفوظ بترتيبه (فاضي = الافتراضي). */
     fun chosen(ctx: Context): List<String> {
@@ -270,7 +285,10 @@ object IconShortcuts {
     fun publish(ctx: Context) {
         try {
             val byId = defs().associateBy { it.id }
-            val ids = chosen(ctx).ifEmpty { defaultIds }
+            val cap = runCatching {
+                androidx.core.content.pm.ShortcutManagerCompat.getMaxShortcutCountPerActivity(ctx)
+            }.getOrDefault(4).coerceAtLeast(1)
+            val ids = chosen(ctx).ifEmpty { defaultIds }.take(cap)
             val list = ArrayList<ShortcutInfoCompat>()
             var rank = 0
             for (id in ids) {

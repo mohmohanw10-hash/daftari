@@ -53,6 +53,8 @@ class UiSignals {
     var attachNote by mutableStateOf<String?>(null)
     /** ٥٫١٨: فتح المفكرة اليومية من إشعار الأدوات. */
     var journal by mutableIntStateOf(0)
+    /** ٥٫٤٩: فتح شاشة تذكيرات الملاحظات (اختصار الضغط المطوّل على أيقونة التطبيق). */
+    var reminders by mutableIntStateOf(0)
     /** ٥٫٢٦: رابط جديد اتفتح في وضع القراءة (من مشاركة/فتح بـ/ملاحظة). */
     var linkTick by mutableIntStateOf(0)
     /** ٥٫٣٦: فتح تسجيل معيّن في المسجّل (من زر صغير في الملاحظة). */
@@ -78,6 +80,10 @@ class UiSignals {
 
     fun requestTasks() {
         tasks++
+    }
+
+    fun requestReminders() {
+        reminders++
     }
 
     fun requestOpenDoc(id: String) {
@@ -181,6 +187,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** ٥٫٤٩: بعض الاختصارات بتوصل الإضافة كنص "true" — نقبل الاتنين. */
+    private fun extraFlag(intent: Intent, key: String): Boolean {
+        val b = runCatching { intent.getBooleanExtra(key, false) }.getOrDefault(false)
+        if (b) return true
+        val raw = runCatching { intent.extras?.get(key) }.getOrNull()
+        return raw == true || raw?.toString() == "true"
+    }
+
     private fun applyIntentInner(intent: Intent?) {
         if (intent == null) return
 
@@ -226,7 +240,7 @@ class MainActivity : ComponentActivity() {
             sub = "quickcontacts"
             signals.linkTick++
         }
-        if (intent.getBooleanExtra(EXTRA_NEW_NOTE, false)) {
+        if (extraFlag(intent, EXTRA_NEW_NOTE)) {
             tab = TAB_EDITOR
             settingsOpen = false
             signals.requestNewNote()
@@ -236,15 +250,21 @@ class MainActivity : ComponentActivity() {
             settingsOpen = false
             signals.requestQuickCapture()
         }
-        if (intent.getBooleanExtra(EXTRA_TASKS, false)) {
+        if (extraFlag(intent, EXTRA_TASKS)) {
             tab = TAB_EDITOR
             settingsOpen = false
             signals.requestTasks()
         }
-        if (intent.getBooleanExtra(EXTRA_JOURNAL, false)) {
+        if (extraFlag(intent, EXTRA_JOURNAL)) {
             tab = TAB_EDITOR
             settingsOpen = false
             signals.requestJournal()
+        }
+        // ٥٫٤٩: شاشة التذكيرات من اختصار الضغط المطوّل
+        if (extraFlag(intent, EXTRA_REMINDERS)) {
+            tab = TAB_EDITOR
+            settingsOpen = false
+            signals.requestReminders()
         }
         val attach = intent.getStringExtra(EXTRA_ATTACH_NOTE)
         if (attach != null) {
@@ -518,6 +538,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_QUICK_CAPTURE = "quick_capture"
         const val EXTRA_TASKS = "open_tasks"
         const val EXTRA_JOURNAL = "open_journal"
+        const val EXTRA_REMINDERS = "open_reminders"
         const val EXTRA_ATTACH_NOTE = "attach_note_id"
         const val EXTRA_OPEN_LINK = "open_link_url"
         const val EXTRA_FROM_STRIP = "from_strip"

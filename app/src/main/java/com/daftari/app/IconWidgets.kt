@@ -9,7 +9,7 @@ import android.widget.RemoteViews
 
 /**
  * ويدجتس الأدوات (٥٫١٥): بطاقة غامقة مدوّرة برموز بس، من غير أي كتابة ولا هوامش فاضية.
- * واحد صف واحد (٤×١) بأربع رموز، وواحد صفين (٤×٢) بتمن رموز — كلهم بيتكبّروا ويتصغّروا.
+ * واحد صف واحد (٤×١) بأربع رموز، وواحد صفين (٤×٢) بتمن رموز، وواحد عريض (٦×٢) بـ١٢ رمز (٥٫٤٩).
  */
 class IconsRowWidgetProvider : AppWidgetProvider() {
 
@@ -42,6 +42,23 @@ class IconsGridWidgetProvider : AppWidgetProvider() {
     }
 }
 
+
+/** ٥٫٤٩: ويدجت الأدوات العريض ٦×٢ — ١٢ رمز: ٦ فوق و٦ تحت. */
+class IconsWideWidgetProvider : AppWidgetProvider() {
+
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        for (id in ids) render(context, manager, id)
+    }
+
+    companion object {
+        fun render(ctx: Context, manager: AppWidgetManager, id: Int) {
+            val views = RemoteViews(ctx.packageName, R.layout.widget_icons_grid12)
+            IconWidgets.bind(ctx, views, IconWidgets.grid12)
+            manager.updateAppWidget(id, views)
+        }
+    }
+}
+
 internal object IconWidgets {
 
     val row: List<Pair<Int, String>> = listOf(
@@ -56,6 +73,22 @@ internal object IconWidgets {
         R.id.wi_tasbih to "tasbih",
         R.id.wi_calc to "calc",
         R.id.wi_search to "search"
+    )
+
+    /** ٥٫٤٩: الويدجت العريض ٦×٢ — ١٢ رمز. */
+    val grid12: List<Pair<Int, String>> = listOf(
+        R.id.wi12_note to "note",
+        R.id.wi12_camera to "camera",
+        R.id.wi12_gallery to "gallery",
+        R.id.wi12_record to "record",
+        R.id.wi12_scan to "scan",
+        R.id.wi12_tasbih to "tasbih",
+        R.id.wi12_calc to "calc",
+        R.id.wi12_search to "search",
+        R.id.wi12_tasks to "tasks",
+        R.id.wi12_journal to "journal",
+        R.id.wi12_clipboard to "clipboard",
+        R.id.wi12_accounts to "accounts"
     )
 
     fun bind(ctx: Context, views: RemoteViews, cells: List<Pair<Int, String>>) {
@@ -89,6 +122,22 @@ internal object IconWidgets {
                     "search" -> {
                         putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_TOOLS)
                         putExtra(MainActivity.EXTRA_SUBTAB, "searchall")
+                    }
+                    "tasks" -> {
+                        putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_EDITOR)
+                        putExtra(MainActivity.EXTRA_TASKS, true)
+                    }
+                    "journal" -> {
+                        putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_EDITOR)
+                        putExtra(MainActivity.EXTRA_JOURNAL, true)
+                    }
+                    "clipboard" -> {
+                        putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_TOOLS)
+                        putExtra(MainActivity.EXTRA_SUBTAB, "clipboard")
+                    }
+                    "accounts" -> {
+                        putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_TOOLS)
+                        putExtra(MainActivity.EXTRA_SUBTAB, "accounts")
                     }
                 }
             }

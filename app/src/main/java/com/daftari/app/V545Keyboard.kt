@@ -16,6 +16,7 @@ import android.inputmethodservice.InputMethodService
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.ToneGenerator
 import android.media.MediaRecorder
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -36,6 +37,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -76,10 +78,15 @@ object KbPrefs {
         sp(ctx).edit().putString("kb_lang", m).apply()
     }
 
-    /** حجم الكيبورد: small / med / large (افتراضي: متوسط = ~تلتين كيبورد سامسونج). */
+    /** حجم الكيبورد: small / med / large أو مقياس حر 0.75–1.30 من السحب على شريط الأدوات (٥٫٤٩). */
     fun height(ctx: Context): String {
-        val v = sp(ctx).getString("kb_size", "med") ?: "med"
-        return if (v == "small" || v == "med" || v == "large") v else "med"
+        val raw = sp(ctx).all["kb_size"]
+        if (raw is Float) return when {
+            raw < 0.93f -> "small"
+            raw > 1.07f -> "large"
+            else -> "med"
+        }
+        return if (raw == "small" || raw == "large") raw else "med"
     }
 
     fun setHeight(ctx: Context, v: String) {
@@ -87,10 +94,23 @@ object KbPrefs {
         sp(ctx).edit().putString("kb_size", m).apply()
     }
 
-    fun sizeScale(ctx: Context): Float = when (height(ctx)) {
-        "small" -> 0.85f
-        "large" -> 1.15f
-        else -> 1.0f
+    /** ٥٫٤٩: حجم حر (سحب لفوق يكبّر / لتحت يصغّر) محفوظ في نفس kb_size. */
+    fun sizeScale(ctx: Context): Float {
+        val raw = sp(ctx).all["kb_size"]
+        if (raw is Float) return raw.coerceIn(0.75f, 1.3f)
+        return when (height(ctx)) {
+            "small" -> 0.85f
+            "large" -> 1.15f
+            else -> 1.0f
+        }
+    }
+
+    fun setSizeScale(ctx: Context, v: Float) {
+        sp(ctx).edit().putFloat("kb_size", v.coerceIn(0.75f, 1.3f)).apply()
+    }
+
+    fun resetSize(ctx: Context) {
+        sp(ctx).edit().putString("kb_size", "med").apply()
     }
 
     /** شريط الاقتراحات (الكلمة التالية + إكمال الكلمة) — افتراضيًا ظاهر. */
@@ -356,7 +376,8 @@ object KbModel {
         if (small != null && usable(File(root, small.dirName))) return File(root, small.dirName)
         if (lang == "ar") {
             val alt = runCatching {
-                root.listFiles()?.firstOrNull { it.isDirectory && usable(it) }
+                root.listFiles()?.filter { it.isDirectory && usable(it) }
+                    ?.firstOrNull { it.name.contains("ar") }
             }.getOrNull()
             if (alt != null) return alt
         }
@@ -1052,11 +1073,31 @@ object KbLearn {
                 if (common.contains(nc) || d.uni.containsKey(core) || d.uni.containsKey(core.lowercase())) continue
                 var best: String? = null
                 var tie = false
-                for (w in commonWords) {
-                    val k = norm(lang, w)
-                    if (k == nc || kotlin.math.abs(k.length - nc.length) > 1) continue
-                    if (editDistance(nc, k, 1) == 1) {
-                        if (best == null) { best = w } else { tie = true }
+                if (lang == "ar") {
+                    // ٥٫٤٩: العربي بيتصلح بس في الاختلافات الإملائية الآمنة (ة/ه، ى/ي، الهمزات) —
+                    // ممنوع نبدّل كلمة صحيحة بكلمة تانية قريبة منها.
+                    for (w in commonWords) {
+                        if (w == core || w.length != core.length) continue
+                        if (norm(lang, w) == nc) {
+                            if (best == null) best = w else if (w != best) tie = true
+                        }
+                    }
+                } else {
+                    // إنجليزي/فرنسي: نفس الطول، فرق حرف واحد بس، ومش أول حرف
+                    for (w in commonWords) {
+                        val k = norm(lang, w)
+                        if (k == nc || k.length != nc.length || k.length < 4) continue
+                        var diff = 0
+                        var firstDiff = -1
+                        for (ci in nc.indices) {
+                            if (nc[ci] != k[ci]) {
+                                diff++
+                                if (firstDiff < 0) firstDiff = ci
+                            }
+                        }
+                        if (diff == 1 && firstDiff > 0) {
+                            if (best == null) best = w else tie = true
+                        }
                     }
                 }
                 if (best == null || tie) continue
@@ -1214,8 +1255,22 @@ class DaftariKeyboardService : InputMethodService() {
     private val handler = Handler(Looper.getMainLooper())
     private val bg = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var repeatRunnable: Runnable? = null
-    private var previewPopup: android.widget.PopupWindow? = null
     private val previewHide = Runnable { hideKeyPreview() }
+    // ٥٫٤٩: طبقة فوق الكيبورد للفقاعة وقايمة البدائل وشريط ↶↷ (بدل نوافذ Popup اللي كانت بتطلع تحت)
+    private var rootView: KbRoot? = null
+    private var overlayLayer: FrameLayout? = null
+    private var keyboardCol: FixedColumn? = null
+    private var baseDpNow: Float = 314f
+    private var previewView: TextView? = null
+    private var variantsView: LinearLayout? = null
+    private var variantsOptions: List<String> = emptyList()
+    private var variantsSel: Int = 0
+    private var voiceUndoBar: LinearLayout? = null
+    private var voiceUndoBtn: TextView? = null
+    private var voiceRedoBtn: TextView? = null
+    private val voiceUndoStack = ArrayList<String>()
+    private val voiceRedoStack = ArrayList<String>()
+    private var toneGen: ToneGenerator? = null
     private var pendingBackWord: Runnable? = null
 
     private val sugCache = object : LinkedHashMap<String, List<KbLearn.Sug>>(64, 0.75f, true) {
@@ -1260,15 +1315,29 @@ class DaftariKeyboardService : InputMethodService() {
         if (KbPrefs.haptic(this)) {
             runCatching { v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
         }
-        if (KbPrefs.sound(this)) {
+        if (KbPrefs.sound(this)) playKeySound()
+    }
+
+    /**
+     * ٥٫٤٩: صوت الأزرار مضمون — ToneGenerator بيشتغل حتى لو «أصوات اللمس» في النظام مقفولة
+     * (اللي كانت بتخلي playSoundEffect صامت). ولو ToneGenerator فشل نرجع لصوت النظام.
+     */
+    private fun playKeySound() {
+        val ok = runCatching {
+            var tg = toneGen
+            if (tg == null) {
+                tg = ToneGenerator(AudioManager.STREAM_MUSIC, 60)
+                toneGen = tg
+            }
+            val tick = KbPrefs.soundStyle(this) == "tick"
+            val tone = if (tick) ToneGenerator.TONE_PROP_BEEP2 else ToneGenerator.TONE_PROP_BEEP
+            val dur = if (tick) 16 else 32
+            tg.startTone(tone, dur)
+        }.getOrDefault(false)
+        if (!ok) {
             runCatching {
                 val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                val fx = if (KbPrefs.soundStyle(this) == "tick") {
-                    AudioManager.FX_KEYPRESS_STANDARD
-                } else {
-                    AudioManager.FX_KEY_CLICK
-                }
-                am.playSoundEffect(fx)
+                am.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD)
             }
         }
     }
@@ -1283,24 +1352,41 @@ class DaftariKeyboardService : InputMethodService() {
     }
 
     private fun hideKeyPreview() {
-        runCatching { previewPopup?.dismiss() }
-        previewPopup = null
+        previewView?.let { v -> runCatching { overlayLayer?.removeView(v) } }
+        previewView = null
     }
 
-    /** ٥٫٤٨: فقاعة صغيرة فوق المفتاح فيها الحرف وقت الضغط (زي كيبورد سامسونج). */
+    /** مكان العنصر جوه الكيبورد (إحداثيات طبقة الكيبورد نفسها مش الشاشة). */
+    private fun rootPoint(v: View): IntArray {
+        val out = IntArray(2)
+        val r = rootView ?: return out
+        val a = IntArray(2)
+        val b = IntArray(2)
+        runCatching { v.getLocationInWindow(a) }
+        runCatching { r.getLocationInWindow(b) }
+        out[0] = a[0] - b[0]
+        out[1] = a[1] - b[1]
+        return out
+    }
+
+    /** ٥٫٤٩: فقاعة الحرف فوق المفتاح نفسه (جوه طبقة الكيبورد — فوق مش تحت). */
     private fun showKeyPreview(v: View) {
-        if (v !is TextView) return
-        val label = v.text?.toString() ?: return
+        val tvKey = v as? TextView ?: return
+        val raw = tvKey.text?.toString() ?: return
+        val label = if (raw.contains('\n')) raw.substringAfterLast('\n') else raw
         if (label.isEmpty() || label.length > 2 || label == " ") return
+        val ov = overlayLayer ?: return
         hideKeyPreview()
         val size = KbPrefs.sizeScale(this)
-        val tv = TextView(this).apply {
+        val bubble = TextView(this).apply {
             text = label
             gravity = Gravity.CENTER
             setTextColor(if (night) 0xFF17181C.toInt() else 0xFFFFFFFF.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f * size)
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             includeFontPadding = false
+            isClickable = false
+            isFocusable = false
             background = GradientDrawable().apply {
                 cornerRadius = px(8f).toFloat()
                 setColor(if (night) 0xFFD6DAE0.toInt() else 0xFF2B2D33.toInt())
@@ -1308,20 +1394,15 @@ class DaftariKeyboardService : InputMethodService() {
         }
         val w = px(38f * size)
         val h = px(48f * size)
-        val pop = android.widget.PopupWindow(tv, w, h, false).apply {
-            isOutsideTouchable = false
-            isFocusable = false
-            setBackgroundDrawable(
-                android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
-            )
-            elevation = px(8f).toFloat()
-        }
-        val loc = IntArray(2)
-        v.getLocationOnScreen(loc)
-        val x = loc[0] + (v.width - w) / 2
-        val y = (loc[1] - h - px(4f)).coerceAtLeast(0)
-        runCatching { pop.showAtLocation(v, Gravity.NO_GRAVITY, x, y) }
-        previewPopup = pop
+        val pt = rootPoint(v)
+        val rw = rootView?.width ?: resources.displayMetrics.widthPixels
+        val x = (pt[0] + (v.width - w) / 2).coerceIn(px(2f), maxOf(px(2f), rw - w - px(2f)))
+        val y = (pt[1] - h - px(4f)).coerceAtLeast(px(1f))
+        val lp = FrameLayout.LayoutParams(w, h)
+        lp.leftMargin = x
+        lp.topMargin = y
+        ov.addView(bubble, lp)
+        previewView = bubble
         handler.removeCallbacks(previewHide)
         handler.postDelayed(previewHide, 450L)
     }
@@ -1338,6 +1419,9 @@ class DaftariKeyboardService : InputMethodService() {
 
     override fun onDestroy() {
         hideKeyPreview()
+        hideVariants()
+        runCatching { toneGen?.release() }
+        toneGen = null
         stopVoiceInternal()
         runCatching { KbLearn.flush(this) }
         runCatching { cm?.removePrimaryClipChangedListener(clipListener) }
@@ -1347,6 +1431,131 @@ class DaftariKeyboardService : InputMethodService() {
     }
 
     override fun onEvaluateFullscreenMode(): Boolean = false
+
+    // ------------------------------------------------ ٥٫٤٩: تكبير/تصغير الكيبورد بالسحب على شريط الأدوات
+    private var liveScaleNow = 1f
+
+    private inner class KbRoot(ctx: Context) : FrameLayout(ctx) {
+        private var downX = 0f
+        private var downY = 0f
+        private var downTime = 0L
+        private var startInToolbar = false
+        private var tapEligible = false
+        private var swiping = false
+        private var baseScale = 1f
+        private var lastTapAt = 0L
+
+        private fun toolbarTopBottom(): IntArray? {
+            val tr = toolbarRow ?: return null
+            if (tr.height <= 0) return null
+            val pt = rootPoint(tr)
+            return intArrayOf(pt[1], pt[1] + tr.height)
+        }
+
+        private fun onToolbarButton(x: Float, y: Float): Boolean {
+            val tr = toolbarRow ?: return false
+            val a = IntArray(2)
+            val b = IntArray(2)
+            runCatching { tr.getLocationInWindow(a) }
+            runCatching { rootView?.getLocationInWindow(b) }
+            val rx = x + b[0] - a[0]
+            val ry = y + b[1] - a[1]
+            for (i in 0 until tr.childCount) {
+                val c = tr.getChildAt(i)
+                if (c.isClickable && rx >= c.left && rx <= c.right && ry >= c.top && ry <= c.bottom) return true
+            }
+            return false
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean = true
+
+        override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            val tb = toolbarTopBottom()
+            val inToolbar = tb != null && ev.y >= tb[0] - px(3f) && ev.y <= tb[1] + px(3f)
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = ev.rawX
+                    downY = ev.rawY
+                    downTime = ev.eventTime
+                    startInToolbar = inToolbar
+                    tapEligible = inToolbar && !onToolbarButton(ev.x, ev.y)
+                    swiping = false
+                    baseScale = KbPrefs.sizeScale(this@DaftariKeyboardService)
+                    liveScaleNow = baseScale
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (startInToolbar) {
+                        val dy = ev.rawY - downY
+                        val dx = ev.rawX - downX
+                        if (!swiping && kotlin.math.abs(dy) > px(16f) &&
+                            kotlin.math.abs(dy) > kotlin.math.abs(dx)
+                        ) {
+                            swiping = true
+                            tapEligible = false
+                            val cancel = MotionEvent.obtain(ev)
+                            cancel.action = MotionEvent.ACTION_CANCEL
+                            runCatching { super.dispatchTouchEvent(cancel) }
+                            cancel.recycle()
+                        }
+                        if (swiping) {
+                            val dp = dy / resources.displayMetrics.density
+                            val ns = (baseScale - dp * 0.0028f).coerceIn(0.75f, 1.3f)
+                            applyLiveScale(ns)
+                            return true
+                        }
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (swiping) {
+                        swiping = false
+                        KbPrefs.setSizeScale(this@DaftariKeyboardService, liveScaleNow)
+                        ToastCompat.show(
+                            this@DaftariKeyboardService,
+                            "حجم الكيبورد: " + (liveScaleNow * 100).toInt() + "%"
+                        )
+                        handler.post { rebuildKeeping(page) }
+                        return true
+                    }
+                    if (tapEligible && startInToolbar) {
+                        val quick = ev.eventTime - downTime < 300L &&
+                            kotlin.math.abs(ev.rawX - downX) < px(10f) &&
+                            kotlin.math.abs(ev.rawY - downY) < px(10f)
+                        if (quick) {
+                            val now = System.currentTimeMillis()
+                            if (now - lastTapAt in 0L..350L) {
+                                lastTapAt = 0L
+                                resetKbSize()
+                            } else {
+                                lastTapAt = now
+                            }
+                        }
+                    }
+                    tapEligible = false
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    swiping = false
+                    tapEligible = false
+                }
+            }
+            return super.dispatchTouchEvent(ev)
+        }
+    }
+
+    private fun applyLiveScale(scale: Float) {
+        val s = scale.coerceIn(0.75f, 1.3f)
+        liveScaleNow = s
+        val col = keyboardCol ?: return
+        val lp = col.layoutParams ?: return
+        lp.height = px(baseDpNow * s)
+        col.layoutParams = lp
+        col.requestLayout()
+    }
+
+    private fun resetKbSize() {
+        KbPrefs.resetSize(this)
+        ToastCompat.show(this, "حجم الكيبورد: متوسط")
+        rebuildKeeping(page)
+    }
 
     private inner class FixedColumn(ctx: Context, private val h: Int) : LinearLayout(ctx) {
         init {
@@ -1381,7 +1590,9 @@ class DaftariKeyboardService : InputMethodService() {
         } else {
             if (oldLayoutOn) 276f else 288f
         }
+        baseDpNow = baseDp
         val col = FixedColumn(this, px(baseDp * scale))
+        keyboardCol = col
         col.setBackgroundColor(bgColor)
         col.setPadding(px(1.5f), px(2.5f), px(1.5f), px(2.5f))
 
@@ -1431,7 +1642,20 @@ class DaftariKeyboardService : InputMethodService() {
         renderKeys()
         refreshClipChips()
         scheduleRefreshSuggestions(60L)
-        return col
+        // ٥٫٤٩: الكيبورد جوه حاوية FrameLayout وفيها طبقة فوق لكل العناصر العائمة (فقاعة الحرف/البدائل/↶↷)
+        val root = KbRoot(this)
+        root.setBackgroundColor(bgColor)
+        root.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val ov = FrameLayout(this).apply {
+            isClickable = false
+            isFocusable = false
+            clipChildren = false
+        }
+        root.addView(ov, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        rootView = root
+        overlayLayer = ov
+        buildVoiceUndoBar(ov)
+        return root
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
@@ -1740,6 +1964,14 @@ class DaftariKeyboardService : InputMethodService() {
         }
         stripBtn.alpha = if (KbPrefs.clipStrip(this)) 1f else 0.45f
         add("🗑", 0.8f, true, "مسح الكل") { clearAll() }
+        // ٥٫٤٩: مقبض صغير في آخر شريط الأدوات — سحب لفوق/تحت يكبّر ويصغّر الكيبورد، ودوسة مزدوجة للوسط
+        val grip = makeKeyView("↕", true, baseSp * 0.9f)
+        grip.contentDescription = "تكبير وتصغير الكيبورد — اسحب لفوق أو لتحت، ودوسة مزدوجة للوسط"
+        grip.isClickable = false
+        val glp = LinearLayout.LayoutParams(px(18f), ViewGroup.LayoutParams.MATCH_PARENT)
+        val gm = px(1.1f)
+        glp.setMargins(gm, gm, gm, gm)
+        row.addView(grip, glp)
     }
 
     private fun updateVoiceButton() {
@@ -1747,6 +1979,86 @@ class DaftariKeyboardService : InputMethodService() {
         handler.removeCallbacks(micPulse)
         voiceButton?.alpha = 1f
         if (voiceActive && speech != null) handler.postDelayed(micPulse, 300L)
+        updateVoiceUndoButtons()
+    }
+
+    // ------------------------------------------------ ٥٫٤٩: ↶ ↷ وقت المايك بس
+    private fun buildVoiceUndoBar(ov: FrameLayout) {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            visibility = if (voiceActive) View.VISIBLE else View.GONE
+        }
+        fun btn(t: String, desc: String, action: () -> Unit): TextView {
+            val tv = TextView(this).apply {
+                text = t
+                gravity = Gravity.CENTER
+                setTextColor(textColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                includeFontPadding = false
+                isClickable = true
+                contentDescription = desc
+                background = RippleDrawable(
+                    ColorStateList.valueOf(0x332F6FED),
+                    GradientDrawable().apply {
+                        cornerRadius = px(7f).toFloat()
+                        setColor(specialColor)
+                        setStroke(px(1f), 0x5535534A)
+                    },
+                    null
+                )
+                setOnClickListener { action() }
+            }
+            val lp = LinearLayout.LayoutParams(px(34f), px(28f))
+            val m = px(2f)
+            lp.setMargins(m, m, m, m)
+            bar.addView(tv, lp)
+            return tv
+        }
+        voiceUndoBtn = btn("↶", "تراجع عن آخر جزء اتكتب بالصوت") { undoVoice() }
+        voiceRedoBtn = btn("↷", "إعادة اللي اتراجع عنه") { redoVoice() }
+        val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.gravity = Gravity.TOP or Gravity.END
+        lp.topMargin = px(2f)
+        lp.rightMargin = px(2f)
+        ov.addView(bar, lp)
+        voiceUndoBar = bar
+        updateVoiceUndoButtons()
+    }
+
+    private fun updateVoiceUndoButtons() {
+        val bar = voiceUndoBar ?: return
+        bar.visibility = if (voiceActive) View.VISIBLE else View.GONE
+        voiceUndoBtn?.alpha = if (voiceUndoStack.isNotEmpty()) 1f else 0.35f
+        voiceRedoBtn?.alpha = if (voiceRedoStack.isNotEmpty()) 1f else 0.35f
+    }
+
+    private fun undoVoice() {
+        if (voiceUndoStack.isEmpty()) return
+        val ic = currentInputConnection ?: return
+        if (voiceComposing.isNotEmpty()) {
+            runCatching { ic.finishComposingText() }
+            voiceComposing = ""
+            voiceLastPartial = ""
+        }
+        val last = voiceUndoStack.removeAt(voiceUndoStack.size - 1)
+        val before = textBeforeCursor(ic)
+        if (last.isNotEmpty() && before.endsWith(last)) {
+            runCatching { ic.deleteSurroundingText(last.length, 0) }
+        } else {
+            deleteLastWord()
+        }
+        voiceRedoStack.add(last)
+        updateVoiceUndoButtons()
+    }
+
+    private fun redoVoice() {
+        if (voiceRedoStack.isEmpty()) return
+        val ic = currentInputConnection ?: return
+        val t = voiceRedoStack.removeAt(voiceRedoStack.size - 1)
+        runCatching { ic.commitText(t, 1) }
+        voiceUndoStack.add(t)
+        updateVoiceUndoButtons()
     }
 
     // ------------------------------------------------ المفاتيح
@@ -1765,32 +2077,44 @@ class DaftariKeyboardService : InputMethodService() {
         val variants: List<String>? = null
     )
 
-    /** ٥٫٤٨: رقم واضح فوق الحرف في نص المفتاح (زي كيبورد سامسونج) — الرقم فوق والحرف تحته. */
+    /**
+     * ٥٫٤٩: الرقم بيتكتب جوه نص المفتاح نفسه بسطر صغير فوق الحرف — نص حقيقي من TextView
+     * (مضمون يظهر، مش رسم فوق الـView). الرقم رمادي صغير (~٦٢٪ من حجم الحرف) والحرف تحته.
+     */
     private inner class BadgeTextView(ctx: Context) : TextView(ctx) {
         var badge: String? = null
-            set(v) {
-                field = v
-                if (!v.isNullOrEmpty()) {
-                    setPadding(paddingLeft, px(10f), paddingRight, 0)
-                }
-                invalidate()
-            }
-        private val bp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
 
-        override fun onDraw(canvas: android.graphics.Canvas) {
-            super.onDraw(canvas)
-            val b = badge ?: return
-            if (b.isEmpty()) return
-            bp.color = textColor
-            bp.alpha = 155
-            bp.textSize = 11f * resources.displayMetrics.scaledDensity
-            bp.typeface = android.graphics.Typeface.create(
-                "sans-serif-medium", android.graphics.Typeface.NORMAL
-            )
-            bp.textAlign = android.graphics.Paint.Align.CENTER
-            val x = width / 2f
-            val y = px(2f) + bp.textSize
-            canvas.drawText(b, x, y, bp)
+        fun applyBadge(label: String, badgeText: String?) {
+            badge = badgeText
+            if (badgeText.isNullOrEmpty()) {
+                text = label
+                isSingleLine = true
+                maxLines = 1
+                setLineSpacing(0f, 1f)
+            } else {
+                val ss = android.text.SpannableStringBuilder()
+                ss.append(badgeText)
+                ss.setSpan(
+                    android.text.style.RelativeSizeSpan(0.62f),
+                    0, badgeText.length,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                ss.setSpan(
+                    android.text.style.ForegroundColorSpan(
+                        if (night) 0xFFA8A8A8.toInt() else 0xFF888888.toInt()
+                    ),
+                    0, badgeText.length,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                ss.append("\n")
+                ss.append(label)
+                text = ss
+                isSingleLine = false
+                maxLines = 2
+                setLineSpacing(-px(2f).toFloat(), 1f)
+            }
+            gravity = Gravity.CENTER
+            setPadding(px(1f), 0, px(1f), 0)
         }
     }
 
@@ -2010,7 +2334,9 @@ class DaftariKeyboardService : InputMethodService() {
         }
         for (spec in specs) {
             val tv = makeKeyView(spec.label, spec.special, baseSp)
-            if (tv is BadgeTextView) tv.badge = spec.badge
+            if (tv is BadgeTextView) {
+                if (spec.badge != null || spec.label.isNotEmpty()) tv.applyBadge(spec.label, spec.badge)
+            }
             when {
                 spec.role == "back" -> attachBack(tv)
                 spec.role == "space" -> attachSpace(tv)
@@ -2028,17 +2354,13 @@ class DaftariKeyboardService : InputMethodService() {
                     tv.setOnLongClickListener { spec.longAction.invoke(); true }
                 }
                 spec.variants != null || spec.longNum != null -> {
-                    tv.setOnClickListener { spec.action?.invoke() ?: commitKey(spec.output) }
-                    tv.setOnLongClickListener {
-                        val options = ArrayList<String>()
-                        spec.variants?.let { options.addAll(it) }
-                        spec.longNum?.let { n -> if (!options.contains(n)) options.add(n) }
-                        if (options.size == 1) {
-                            commitKey(options[0])
-                        } else if (options.isNotEmpty()) {
-                            showVariantsPopup(tv, options)
-                        }
-                        true
+                    val options = ArrayList<String>()
+                    spec.variants?.let { options.addAll(it) }
+                    spec.longNum?.let { n -> if (!options.contains(n)) options.add(n) }
+                    if (options.isEmpty()) {
+                        tv.setOnClickListener { spec.action?.invoke() ?: commitKey(spec.output) }
+                    } else {
+                        attachVariantKey(tv, options) { spec.action?.invoke() ?: commitKey(spec.output) }
                     }
                 }
                 else -> tv.setOnClickListener { spec.action?.invoke() ?: commitKey(spec.output) }
@@ -2051,8 +2373,53 @@ class DaftariKeyboardService : InputMethodService() {
         area.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, rowWeight))
     }
 
-    /** ٥٫٤٧: قايمة صغيرة بالأشكال البديلة للحرف (أ إ آ ٱ / ؤ / ى ئ / ة) ورقمه لو عليه رقم. */
-    private fun showVariantsPopup(anchor: View, options: List<String>) {
+    /** ٥٫٤٩: قايمة البدائل فوق المفتاح نفسه + السحب عليها بالإصبع يختار والمعاينة تتعلّم — زي سامسونج. */
+    private fun optionBg(selected: Boolean): GradientDrawable = GradientDrawable().apply {
+        cornerRadius = px(7f).toFloat()
+        setColor(
+            when {
+                selected && night -> 0xFF2A4A8A.toInt()
+                selected -> 0xFFCFE0FF.toInt()
+                night -> 0xFF33363D.toInt()
+                else -> 0xFFFFFFFF.toInt()
+            }
+        )
+    }
+
+    private fun hideVariants() {
+        variantsView?.let { v -> runCatching { overlayLayer?.removeView(v) } }
+        variantsView = null
+        variantsOptions = emptyList()
+    }
+
+    private fun updateVariantsHighlight() {
+        val row = variantsView ?: return
+        for (i in 0 until row.childCount) {
+            row.getChildAt(i).background = optionBg(i == variantsSel)
+        }
+    }
+
+    private fun variantsSelectAt(rawX: Float) {
+        val row = variantsView ?: return
+        for (i in 0 until row.childCount) {
+            val c = row.getChildAt(i)
+            val loc = IntArray(2)
+            runCatching { c.getLocationOnScreen(loc) }
+            if (rawX >= loc[0] && rawX < loc[0] + c.width) {
+                if (variantsSel != i) {
+                    variantsSel = i
+                    updateVariantsHighlight()
+                }
+                return
+            }
+        }
+    }
+
+    private fun showVariantsOverlay(anchor: View, options: List<String>) {
+        val ov = overlayLayer ?: return
+        hideVariants()
+        variantsOptions = options
+        variantsSel = 0
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -2063,37 +2430,91 @@ class DaftariKeyboardService : InputMethodService() {
             }
             setPadding(px(3f), px(3f), px(3f), px(3f))
         }
-        val pop = android.widget.PopupWindow(
-            row,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            true
-        ).apply {
-            isOutsideTouchable = true
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-            elevation = px(8f).toFloat()
-        }
-        for (opt in options) {
-            val tv = makeKeyView(opt, false, 18f * KbPrefs.sizeScale(this))
-            tv.setPadding(px(8f), px(4f), px(8f), px(4f))
-            tv.setOnClickListener {
-                runCatching { pop.dismiss() }
-                commitKey(opt)
+        val scale = KbPrefs.sizeScale(this)
+        val optW = px(40f)
+        val optH = px(46f)
+        for ((i, opt) in options.withIndex()) {
+            val tv = TextView(this).apply {
+                text = opt
+                gravity = Gravity.CENTER
+                setTextColor(textColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f * scale)
+                typeface = android.graphics.Typeface.create(
+                    "sans-serif-medium", android.graphics.Typeface.NORMAL
+                )
+                includeFontPadding = false
+                isClickable = false
+                background = optionBg(i == 0)
             }
-            val lp = LinearLayout.LayoutParams(px(38f), px(44f))
-            lp.setMargins(px(1.5f), px(1.5f), px(1.5f), px(1.5f))
+            val lp = LinearLayout.LayoutParams(optW, optH)
+            val m = px(1.5f)
+            lp.setMargins(m, m, m, m)
             row.addView(tv, lp)
         }
-        row.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        row.measure(
+            View.MeasureSpec.makeMeasureSpec(Math.min(resources.displayMetrics.widthPixels, px(420f)), View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(px(120f), View.MeasureSpec.AT_MOST)
+        )
         val pw = row.measuredWidth
         val ph = row.measuredHeight
-        val loc = IntArray(2)
-        anchor.getLocationOnScreen(loc)
-        val x = (loc[0] + (anchor.width - pw) / 2).coerceAtLeast(px(4f))
-        val above = loc[1] - ph - px(4f)
-        val y = if (above < px(8f)) loc[1] + anchor.height + px(4f) else above
-        runCatching { pop.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y) }.onFailure {
-            runCatching { pop.showAsDropDown(anchor, 0, 0) }
+        val pt = rootPoint(anchor)
+        val rw = rootView?.width ?: resources.displayMetrics.widthPixels
+        val x = (pt[0] + (anchor.width - pw) / 2).coerceIn(px(2f), maxOf(px(2f), rw - pw - px(2f)))
+        val y = (pt[1] - ph - px(4f)).coerceAtLeast(px(1f))
+        val lp = FrameLayout.LayoutParams(pw, ph)
+        lp.leftMargin = x
+        lp.topMargin = y
+        ov.addView(row, lp)
+        variantsView = row
+    }
+
+    /** ٥٫٤٩: الضغط المطوّل بيفتح البدائل فوق المفتاح؛ تسيب صباعك على واحدة تكتبها؛ سحب = اختيار. */
+    private fun attachVariantKey(tv: TextView, options: List<String>, onTap: () -> Unit) {
+        var popupShown = false
+        var consumed = false
+        val hold = Runnable {
+            if (options.size == 1) {
+                consumed = true
+                commitKey(options[0])
+            } else {
+                popupShown = true
+                showVariantsOverlay(tv, options)
+            }
+        }
+        tv.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    doFeedback(v)
+                    popupShown = false
+                    consumed = false
+                    handler.removeCallbacks(hold)
+                    handler.postDelayed(hold, 280L)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (popupShown) variantsSelectAt(ev.rawX)
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(hold)
+                    if (popupShown) {
+                        val sel = options.getOrNull(variantsSel) ?: options[0]
+                        hideVariants()
+                        commitKey(sel)
+                    } else if (!consumed) {
+                        onTap()
+                    }
+                    popupShown = false
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(hold)
+                    hideVariants()
+                    popupShown = false
+                    true
+                }
+                else -> false
+            }
         }
     }
 
@@ -2250,6 +2671,8 @@ class DaftariKeyboardService : InputMethodService() {
     }
 
     private fun renderSymbols(area: LinearLayout, scale: Float, letterSp: Float, specialSp: Float) {
+        // ٥٫٤٩: صف العمليات الأساسية فوق (أكبر شوية ومجمّع في مكان واضح)
+        buildRow(area, MATH_ROW.map { KeySpec(it, weight = 1f, special = true) }, 1.05f, 18.5f * scale)
         buildRow(area, numberKeys().map { KeySpec(it, weight = 1f) }, 0.82f, letterSp)
         for (r in SYMBOL_ROWS) {
             buildRow(area, r.map { KeySpec(it, weight = 1f) }, 1f, letterSp)
@@ -2888,6 +3311,8 @@ class DaftariKeyboardService : InputMethodService() {
             stopVoice()
             return
         }
+        voiceUndoStack.clear()
+        voiceRedoStack.clear()
         if (!hasMicPermission()) {
             // ٥٫٤٦٫١: نطلب إذن المايك ونبدأ الاستماع لوحده أول ما يوافق
             askMicThenStart()
@@ -2979,6 +3404,7 @@ class DaftariKeyboardService : InputMethodService() {
             handler.removeCallbacks(micPulse)
             voiceButton?.alpha = 1f
         }
+        updateVoiceUndoButtons()
     }
 
     private fun parseVoskField(raw: String?, field: String): String {
@@ -3071,6 +3497,7 @@ class DaftariKeyboardService : InputMethodService() {
         cancelPendingBack()
         val clean = tidyVoiceFinal(text)
         handler.post {
+            if (session != voiceSession) return@post
             val ic = currentInputConnection
             if (ic != null) {
                 if (clean.isNotEmpty()) {
@@ -3086,7 +3513,13 @@ class DaftariKeyboardService : InputMethodService() {
                         }
                     }
                     // commitText يستبدل الـ composing الحالي (الجملة الحالية) ويسيب اللي قبلها
-                    runCatching { ic.commitText(out + " ", 1) }
+                    val committed = out + " "
+                    val ok = runCatching { ic.commitText(committed, 1) }.isSuccess
+                    if (ok) {
+                        voiceUndoStack.add(committed)
+                        voiceRedoStack.clear()
+                        updateVoiceUndoButtons()
+                    }
                 } else if (voiceComposing.isNotEmpty()) {
                     runCatching { ic.finishComposingText() }
                 }
@@ -3142,13 +3575,23 @@ class DaftariKeyboardService : InputMethodService() {
                     16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
                 )
                 val bufSize = if (minBuf > 0) maxOf(minBuf * 2, 4096) else 4096
-                val record = AudioRecord(
+                var record = AudioRecord(
                     MediaRecorder.AudioSource.VOICE_RECOGNITION,
                     16000,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
                     bufSize
                 )
+                if (record.state != AudioRecord.STATE_INITIALIZED) {
+                    runCatching { record.release() }
+                    record = AudioRecord(
+                        MediaRecorder.AudioSource.MIC,
+                        16000,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        bufSize
+                    )
+                }
                 audioRec = record
                 if (record.state != AudioRecord.STATE_INITIALIZED) {
                     handler.post { ToastCompat.show(app, "مش قادر أفتح المايك", true) }
@@ -3159,6 +3602,7 @@ class DaftariKeyboardService : InputMethodService() {
                     val buf = ByteArray(3200)
                     while (!voiceStop) {
                         val n = record.read(buf, 0, buf.size)
+                        if (n < 0) break
                         if (n > 0) {
                             val ended = recognizer.acceptWaveForm(buf, n)
                             val raw = if (ended) recognizer.result else recognizer.partialResult
@@ -3494,11 +3938,14 @@ class DaftariKeyboardService : InputMethodService() {
         }
 
     companion object {
+        /** ٥٫٤٩: العمليات الأساسية في صف واحد فوق وأكبر شوية: + − × ÷ = √ ( ) ^ */
+        private val MATH_ROW: List<String> = listOf("+", "−", "×", "÷", "=", "√", "(", ")", "^")
+
         private val SYMBOL_ROWS: List<List<String>> = listOf(
-            listOf("~", "`", "|", "•", "√", "π", "÷", "×", "¶", "Δ"),
-            listOf("£", "€", "$", "¥", "^", "°", "=", "{", "}", "\\"),
+            listOf("~", "`", "|", "•", "π", "¶", "Δ"),
+            listOf("£", "€", "$", "¥", "°", "{", "}", "\\"),
             listOf("%", "©", "№", "[", "]", "<", ">", "§", "∞", "*"),
-            listOf("،", ",", "(", ")", "_", "-", "+", ":", ";", "\"", "'", "!")
+            listOf("،", ",", "_", ":", ";", "\"", "'", "!")
         )
 
         /** ٥٫٤٧: أشكال الحروف البديلة على الضغط المطوّل. */

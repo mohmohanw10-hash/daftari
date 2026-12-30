@@ -35,6 +35,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -313,12 +315,23 @@ fun InkEditorDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> 
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        // ٥٫٤٩: صفحة السكتش تاخد الشاشة كلها (من فوق لتحت) مش تلتينها — نثبّت نافذة الحوار على ملء الشاشة
+        val dialogView = LocalView.current
+        LaunchedEffect(Unit) {
+            runCatching {
+                val w = (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+                w?.setLayout(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+        }
         Surface(
             shape = RoundedCornerShape(0.dp),
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxSize()
         ) {
-            Column(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         shape = CircleShape,

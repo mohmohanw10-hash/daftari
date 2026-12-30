@@ -20,6 +20,14 @@
     <string name="sc_new_note_long">ملاحظة جديدة في دفتري</string>
     <string name="sc_quick_record_short">تسجيل سريع</string>
     <string name="sc_quick_record_long">تسجيل سريع من غير فتح التطبيق</string>
+    <string name="sc_search_short">البحث الموحد</string>
+    <string name="sc_search_long">البحث الموحد في كل حاجة</string>
+    <string name="sc_tasks_short">المهام</string>
+    <string name="sc_tasks_long">مهامي من الملاحظات</string>
+    <string name="sc_journal_short">مفكرة اليوم</string>
+    <string name="sc_journal_long">مفكرة اليوم</string>
+    <string name="sc_reminders_short">التذكيرات</string>
+    <string name="sc_reminders_long">تذكيراتي</string>
     <string name="widget_today_board_desc">ملخص اليوم وعدد الملاحظات والتذكيرات وأقرب صلاة</string>
     <string name="widget_today_reminders_desc">تذكيرات النهاردة بقائمة ودوسة تعلّمها تم</string>
     <string name="widget_latest_notes_desc">آخر الملاحظات اللي اتعدلت</string>

@@ -117,6 +117,7 @@ fun NotesTab(settings: Settings, signals: UiSignals) {
     var showPdfTool by remember { mutableStateOf(false) }
     var showTemplates by remember { mutableStateOf(false) }
     var showTasks by remember { mutableStateOf(false) }
+    var showReminders by remember { mutableStateOf(false) }
     var lockedId by remember { mutableStateOf<String?>(null) }
     var showJournal by remember { mutableStateOf(false) }
     var v52Pane by remember { mutableStateOf("") }
@@ -157,6 +158,13 @@ fun NotesTab(settings: Settings, signals: UiSignals) {
         }
     }
 
+    LaunchedEffect(signals.reminders) {
+        if (signals.reminders > 0) {
+            showReminders = true
+            signals.reminders = 0
+        }
+    }
+
     LaunchedEffect(signals.openDocSignal) {
         if (signals.openDocSignal > 0) {
             val id = signals.openDoc
@@ -172,7 +180,7 @@ fun NotesTab(settings: Settings, signals: UiSignals) {
 
     BackHandler(
         enabled = openId != null || showTrash || readId != null || showPdfTool ||
-            showTasks || showJournal || v52Pane.isNotBlank()
+            showTasks || showJournal || showReminders || v52Pane.isNotBlank()
     ) {
         if (openId != null) {
             openId = null
@@ -183,6 +191,8 @@ fun NotesTab(settings: Settings, signals: UiSignals) {
             showPdfTool = false
         } else if (showTasks) {
             showTasks = false
+        } else if (showReminders) {
+            showReminders = false
         } else if (showJournal) {
             showJournal = false
         } else if (v52Pane.isNotBlank()) {
@@ -230,6 +240,16 @@ fun NotesTab(settings: Settings, signals: UiSignals) {
                 onClose = { showTasks = false },
                 onOpenNote = { id ->
                     showTasks = false
+                    val doc = docs.firstOrNull { it.id == id }
+                    if (doc != null && doc.locked) lockedId = id else openId = id
+                }
+            )
+        }
+        showReminders -> {
+            NoteRemindersScreen(
+                onClose = { showReminders = false },
+                onOpenNote = { id ->
+                    showReminders = false
                     val doc = docs.firstOrNull { it.id == id }
                     if (doc != null && doc.locked) lockedId = id else openId = id
                 }
@@ -436,50 +456,52 @@ private fun NotesList(
                     }
                 }
             }
-            OutlinedTextField(
-                value = query,
-                textStyle = dirTextStyle(query),
-                onValueChange = onQueryChange,
-                label = { Text("ابحث في العنوان والنص") },
-                singleLine = true,
-                modifier = Modifier.keepInViewOnFocus()
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-            )
-
+            // ٥٫٤٩: الشريط العلوي بقى مضغوط — عدسة بحث صغيرة + زر واحد للترتيب والفلترة
+            // وصف الأدوات زي ما هو (PDF من صور / مهام / مفكرة اليوم / السلة / ⋮)
+            var searchOpen by remember { mutableStateOf(query.isNotBlank()) }
+            var optsOpen by remember { mutableStateOf(false) }
+            var moreOpen by remember { mutableStateOf(false) }
             Row(
                 Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 10.dp),
+                    .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(1.dp)
             ) {
-                Text("ترتيب:", style = MaterialTheme.typography.labelMedium)
-                SortMode.notes.forEach { pair ->
-                    FilterChip(
-                        selected = sort == pair.first,
-                        onClick = { onSortChange(pair.first) },
-                        label = { Text(pair.second, style = MaterialTheme.typography.labelSmall) }
-                    )
+                CompactBarBtn(if (searchOpen) "✕" else "🔍", if (searchOpen) "إغلاق البحث" else "بحث") {
+                    if (searchOpen) {
+                        searchOpen = false
+                        onQueryChange("")
+                    } else {
+                        searchOpen = true
+                    }
                 }
-                TextButton(onClick = onToggleMode) {
-                    Text(if (listMode == "lines") "▤ أسطر" else "• نقاط")
-                }
-                TextButton(onClick = onManageFolders) { Text("📁 مجلدات") }
-                TextButton(onClick = onPdfTool) { Text("📄 PDF من صور") }
-                TextButton(onClick = onTasks) { Text("🎯 مهام") }
-                TextButton(onClick = onJournal) { Text("📔 مفكرة اليوم") }
-                TextButton(onClick = onTrashOpen) {
-                    Text("🗑 السلة" + if (trashCount > 0) " ($trashCount)" else "")
-                }
-                var moreOpen by remember { mutableStateOf(false) }
+                CompactBarBtn("⚙", "ترتيب وفلترة") { optsOpen = true }
+                CompactBarBtn("📄 PDF من صور") { onPdfTool() }
+                CompactBarBtn("🎯 مهام") { onTasks() }
+                CompactBarBtn("📔 مفكرة اليوم") { onJournal() }
+                CompactBarBtn("🗑 السلة" + if (trashCount > 0) " ($trashCount)" else "") { onTrashOpen() }
                 Box {
-                    TextButton(onClick = { moreOpen = true }) { Text("⋮") }
+                    CompactBarBtn("⋮", "المزيد") { moreOpen = true }
                     DropdownMenu(
                         expanded = moreOpen,
                         onDismissRequest = { moreOpen = false }
                     ) {
+                        DropdownMenuItem(
+                            text = { Text(if (listMode == "lines") "• نقاط" else "▤ أسطر") },
+                            onClick = {
+                                moreOpen = false
+                                onToggleMode()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("📁 مجلدات") },
+                            onClick = {
+                                moreOpen = false
+                                onManageFolders()
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text("🗂 نسخة كاملة") },
                             onClick = {
@@ -511,38 +533,35 @@ private fun NotesList(
                     }
                 }
             }
-
-            // سطر الفلتر: ألوان ووسوم بعدّاداتهم (بيظهر بس لو فيه لون أو وسم مستخدم)
-            NoteFilterRow(
-                docs = inFolder,
-                selectedColor = colorFilter,
-                selectedTag = tagFilter,
-                onColor = { colorFilter = it },
-                onTag = { tagFilter = it }
-            )
-
-            if (folders.isNotEmpty()) {
-                Row(
-                    Modifier
+            if (searchOpen) {
+                OutlinedTextField(
+                    value = query,
+                    textStyle = dirTextStyle(query),
+                    onValueChange = onQueryChange,
+                    label = { Text("ابحث في العنوان والنص") },
+                    singleLine = true,
+                    modifier = Modifier.keepInViewOnFocus()
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    FilterChip(
-                        selected = folderFilter.isBlank(),
-                        onClick = { onFolderFilter("") },
-                        label = { Text("كل الملاحظات", style = MaterialTheme.typography.labelSmall) }
-                    )
-                    folders.forEach { f ->
-                        FilterChip(
-                            selected = folderFilter == f,
-                            onClick = { onFolderFilter(f) },
-                            label = { Text(f, style = MaterialTheme.typography.labelSmall) }
-                        )
-                    }
-                }
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+            if (optsOpen) {
+                NoteListOptionsDialog(
+                    docs = inFolder,
+                    sort = sort,
+                    onSortChange = onSortChange,
+                    folders = folders,
+                    folderFilter = folderFilter,
+                    onFolderFilter = onFolderFilter,
+                    colorFilter = colorFilter,
+                    onColor = { colorFilter = it },
+                    tagFilter = tagFilter,
+                    onTag = { tagFilter = it },
+                    listMode = listMode,
+                    onToggleMode = onToggleMode,
+                    onManageFolders = { optsOpen = false; onManageFolders() },
+                    onDismiss = { optsOpen = false }
+                )
             }
 
             if (loading) {

@@ -29,4 +29,71 @@
             android:targetPackage="com.daftari.app" />
     </shortcut>
 
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="daftari_searchall"
+        android:shortcutLongLabel="@string/sc_search_long"
+        android:shortcutShortLabel="@string/sc_search_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.daftari.app.MainActivity"
+            android:targetPackage="com.daftari.app">
+            <extra
+                android:name="tab"
+                android:value="tools" />
+            <extra
+                android:name="subtab"
+                android:value="searchall" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="daftari_tasks"
+        android:shortcutLongLabel="@string/sc_tasks_long"
+        android:shortcutShortLabel="@string/sc_tasks_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.daftari.app.MainActivity"
+            android:targetPackage="com.daftari.app">
+            <extra
+                android:name="open_tasks"
+                android:value="true" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="daftari_journal"
+        android:shortcutLongLabel="@string/sc_journal_long"
+        android:shortcutShortLabel="@string/sc_journal_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.daftari.app.MainActivity"
+            android:targetPackage="com.daftari.app">
+            <extra
+                android:name="open_journal"
+                android:value="true" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="daftari_reminders"
+        android:shortcutLongLabel="@string/sc_reminders_long"
+        android:shortcutShortLabel="@string/sc_reminders_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.daftari.app.MainActivity"
+            android:targetPackage="com.daftari.app">
+            <extra
+                android:name="open_reminders"
+                android:value="true" />
+        </intent>
+    </shortcut>
+
 </shortcuts>
