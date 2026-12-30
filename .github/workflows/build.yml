@@ -15,93 +15,30 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Apply 5.49 patch (keyboard popups/numbers/sound/symbols/undo/resize + compact notes + sketch fullscreen + voice offline + widget 6x2 + shortcuts)
+      - name: Apply 5.49 compile fixes
         run: |
           set -e
-          cat v549-p1.b64 v549-p2.b64 v549-p3.b64 v549-p4.b64 v549-p5.b64 v549-p6.b64 v549-p7.b64 | gunzip > /tmp/v549.patch
-          echo "ac08ec9d59f7ad9e5f8dd2d3d57d7001b1f810b1c7b0af50a1cc3c209efb09e0  /tmp/v549.patch" | sha256sum -c -
           python3 - <<'PY'
-          import io, re, os
-
-          def apply_text(diff_lines, path):
-              if not os.path.exists(path):
-                  out = []
-                  for hl in diff_lines:
-                      if hl.startswith('@@'):
-                          continue
-                      if hl.startswith('+'):
-                          out.append(hl[1:] + '\n')
-                  os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
-                  io.open(path, 'w', encoding='utf-8').write(''.join(out))
-                  return
-              src = io.open(path, encoding='utf-8').read().splitlines(True)
-              out = []
-              idx = 0
-              i = 0
-              hunks = []
-              while i < len(diff_lines):
-                  m = re.match(r'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', diff_lines[i])
-                  if not m:
-                      i += 1
-                      continue
-                  old_start = int(m.group(1))
-                  i += 1
-                  hunk = []
-                  while i < len(diff_lines) and not diff_lines[i].startswith('@@ '):
-                      if diff_lines[i].startswith('\\'):
-                          i += 1
-                          continue
-                      hunk.append(diff_lines[i])
-                      i += 1
-                  hunks.append((old_start, hunk))
-              for old_start, hunk in hunks:
-                  target = old_start - 1
-                  while idx < target and idx < len(src):
-                      out.append(src[idx]); idx += 1
-                  for hl in hunk:
-                      tag = hl[:1]
-                      text = hl[1:]
-                      if tag == ' ':
-                          if idx >= len(src) or src[idx].rstrip('\n') != text:
-                              raise SystemExit('context mismatch in %s at line %d' % (path, idx + 1))
-                          out.append(src[idx]); idx += 1
-                      elif tag == '-':
-                          if idx >= len(src) or src[idx].rstrip('\n') != text:
-                              raise SystemExit('remove mismatch in %s at line %d' % (path, idx + 1))
-                          idx += 1
-                      elif tag == '+':
-                          out.append(text + '\n')
-              while idx < len(src):
-                  out.append(src[idx]); idx += 1
-              io.open(path, 'w', encoding='utf-8').write(''.join(out))
-
-          patch = io.open('/tmp/v549.patch', encoding='utf-8').read()
-          lines = patch.splitlines()
-          i = 0
-          n = 0
-          while i < len(lines):
-              if lines[i].startswith('--- ') and i + 1 < len(lines) and lines[i + 1].startswith('+++ '):
-                  plus = lines[i + 1][4:].strip().split('\t')[0]
-                  path = plus[2:] if plus.startswith('b/') else plus
-                  i += 2
-                  d = []
-                  while i < len(lines) and not (lines[i].startswith('--- ') and i + 1 < len(lines) and lines[i + 1].startswith('+++ ')):
-                      d.append(lines[i]); i += 1
-                  apply_text(d, path)
-                  n += 1
-              else:
-                  i += 1
-          print('patched files:', n)
+          import io
+          p = 'app/src/main/java/com/daftari/app/V545Keyboard.kt'
+          s = io.open(p, encoding='utf-8').read()
+          old = '        return if (raw == "small" || raw == "large") raw else "med"'
+          new = '        val str = raw as? String\n        return if (str == "small" || str == "large") str else "med"'
+          assert old in s, 'keyboard anchor missing'
+          io.open(p, 'w', encoding='utf-8').write(s.replace(old, new, 1))
+          p = 'app/src/main/java/com/daftari/app/SettingsScreen.kt'
+          s = io.open(p, encoding='utf-8').read()
+          bad = '\n" +\n                    "'
+          good = '\\n" +\n                    "'
+          n = s.count(bad)
+          assert n == 5, n
+          io.open(p, 'w', encoding='utf-8').write(s.replace(bad, good))
+          print('compile fixes applied')
           PY
+          rm -f v549fix.patch
           grep -q 'versionName = "5.49"' app/build.gradle.kts
           grep -q 'versionCode = 65' app/build.gradle.kts
-          test -f app/src/main/java/com/daftari/app/V549Guide.kt
-          test -f app/src/main/java/com/daftari/app/V549Note.kt
-          grep -q 'v549GuideCards' app/src/main/java/com/daftari/app/Guide.kt
-          test -f app/src/main/res/layout/widget_icons_grid12.xml
-          grep -q 'daftari_reminders' app/src/main/res/xml/shortcuts.xml
-          grep -q 'applyBadge' app/src/main/java/com/daftari/app/V545Keyboard.kt
-          rm -f v549-p1.b64 v549-p2.b64 v549-p3.b64 v549-p4.b64 v549-p5.b64 v549-p6.b64 v549-p7.b64
+          grep -q 'val str = raw as? String' app/src/main/java/com/daftari/app/V545Keyboard.kt
 
       - name: Save source into the repository
         if: ${{ github.event_name == 'workflow_dispatch' }}
@@ -111,7 +48,7 @@ jobs:
           rm -rf keystore
           git add -A
           if git diff --cached --quiet; then echo "source already committed"; exit 0; fi
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.49) [skip ci]"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Fix v5.49 compile errors [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME:-main}"
 
       - name: Set up JDK 17
