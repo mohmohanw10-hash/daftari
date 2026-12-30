@@ -438,6 +438,7 @@ private fun NotesList(
             }
             OutlinedTextField(
                 value = query,
+                textStyle = dirTextStyle(query),
                 onValueChange = onQueryChange,
                 label = { Text("ابحث في العنوان والنص") },
                 singleLine = true,
@@ -998,6 +999,7 @@ private fun FolderManagerDialog(
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = newName,
+                    textStyle = dirTextStyle(newName),
                     onValueChange = { newName = it.take(30) },
                     label = { Text("مجلد جديد") },
                     singleLine = true,
@@ -1041,6 +1043,7 @@ private fun FolderManagerDialog(
             text = {
                 OutlinedTextField(
                     value = renameText,
+                    textStyle = dirTextStyle(renameText),
                     onValueChange = { renameText = it.take(30) },
                     singleLine = true,
                     label = { Text("الاسم") }

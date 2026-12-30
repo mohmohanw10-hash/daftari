@@ -346,6 +346,7 @@ fun PrayerTab() {
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
                     value = placeQuery,
+                    textStyle = dirTextStyle(placeQuery),
                     onValueChange = { placeQuery = it },
                     label = { Text("دوّر على مدينة أو بلد") },
                     singleLine = true,
@@ -681,6 +682,7 @@ private fun LocationDialog(
             ) {
                 OutlinedTextField(
                     value = city,
+                    textStyle = dirTextStyle(city),
                     onValueChange = { city = it },
                     label = { Text("المدينة") },
                     singleLine = true
@@ -688,6 +690,7 @@ private fun LocationDialog(
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
                     value = lat,
+                    textStyle = dirTextStyle(lat),
                     onValueChange = { lat = it },
                     label = { Text("خط العرض (lat)") },
                     singleLine = true
@@ -695,6 +698,7 @@ private fun LocationDialog(
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
                     value = lng,
+                    textStyle = dirTextStyle(lng),
                     onValueChange = { lng = it },
                     label = { Text("خط الطول (lng)") },
                     singleLine = true
@@ -702,6 +706,7 @@ private fun LocationDialog(
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
                     value = tz,
+                    textStyle = dirTextStyle(tz),
                     onValueChange = { tz = it },
                     label = { Text("فرق التوقيت عن UTC") },
                     singleLine = true

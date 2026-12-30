@@ -51,6 +51,7 @@ fun MyFilesPane(onClose: () -> Unit = {}) {
         Spacer(Modifier.height(4.dp))
         OutlinedTextField(
             value = query,
+            textStyle = dirTextStyle(query),
             onValueChange = { query = it },
             label = { Text("دوّر بالاسم أو بالكلام جوه الملف") },
             singleLine = true,

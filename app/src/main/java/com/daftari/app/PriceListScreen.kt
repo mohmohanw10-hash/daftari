@@ -214,6 +214,7 @@ fun PriceListPane(onClose: () -> Unit) {
                     ) {
                         OutlinedTextField(
                             value = addName,
+                            textStyle = dirTextStyle(addName),
                             onValueChange = { addName = it.take(60) },
                             label = { Text("الصنف") },
                             singleLine = true,
@@ -221,6 +222,7 @@ fun PriceListPane(onClose: () -> Unit) {
                         )
                         OutlinedTextField(
                             value = addSell,
+                            textStyle = dirTextStyle(addSell),
                             onValueChange = { addSell = priceNumOnly(it) },
                             label = { Text("السعر") },
                             singleLine = true,
@@ -242,6 +244,7 @@ fun PriceListPane(onClose: () -> Unit) {
                     if (showMore) {
                         OutlinedTextField(
                             value = addBuy,
+                            textStyle = dirTextStyle(addBuy),
                             onValueChange = { addBuy = priceNumOnly(it) },
                             label = { Text("سعر الشراء (اختياري — يحسب الربح)") },
                             singleLine = true,
@@ -252,6 +255,7 @@ fun PriceListPane(onClose: () -> Unit) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedTextField(
                                 value = addUnit,
+                                textStyle = dirTextStyle(addUnit),
                                 onValueChange = { addUnit = it.take(16) },
                                 label = { Text("الوحدة") },
                                 singleLine = true,
@@ -259,6 +263,7 @@ fun PriceListPane(onClose: () -> Unit) {
                             )
                             OutlinedTextField(
                                 value = addCat,
+                                textStyle = dirTextStyle(addCat),
                                 onValueChange = { addCat = it.take(24) },
                                 label = { Text("التصنيف") },
                                 singleLine = true,
@@ -268,6 +273,7 @@ fun PriceListPane(onClose: () -> Unit) {
                         Spacer(Modifier.height(4.dp))
                         OutlinedTextField(
                             value = addNote,
+                            textStyle = dirTextStyle(addNote),
                             onValueChange = { addNote = it.take(80) },
                             label = { Text("ملاحظة") },
                             singleLine = true,
@@ -303,6 +309,7 @@ fun PriceListPane(onClose: () -> Unit) {
         item {
             OutlinedTextField(
                 value = query,
+                textStyle = dirTextStyle(query),
                 onValueChange = { query = it },
                 label = { Text("ابحث بالاسم أو بالسعر — مثال: 20-40 أو من 20 إلى 40") },
                 singleLine = true,
@@ -476,6 +483,7 @@ fun PriceListPane(onClose: () -> Unit) {
                 ) {
                     OutlinedTextField(
                         value = eName,
+                        textStyle = dirTextStyle(eName),
                         onValueChange = { eName = it.take(60) },
                         label = { Text("الاسم") },
                         singleLine = true,
@@ -484,6 +492,7 @@ fun PriceListPane(onClose: () -> Unit) {
                     Spacer(Modifier.height(4.dp))
                     OutlinedTextField(
                         value = eSell,
+                        textStyle = dirTextStyle(eSell),
                         onValueChange = { eSell = priceNumOnly(it) },
                         label = { Text("سعر البيع (" + cur + ")") },
                         singleLine = true,
@@ -507,6 +516,7 @@ fun PriceListPane(onClose: () -> Unit) {
                     }
                     OutlinedTextField(
                         value = eBuy,
+                        textStyle = dirTextStyle(eBuy),
                         onValueChange = { eBuy = priceNumOnly(it) },
                         label = { Text("سعر الشراء (اختياري)") },
                         singleLine = true,
@@ -528,6 +538,7 @@ fun PriceListPane(onClose: () -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedTextField(
                             value = eUnit,
+                            textStyle = dirTextStyle(eUnit),
                             onValueChange = { eUnit = it.take(16) },
                             label = { Text("الوحدة") },
                             singleLine = true,
@@ -535,6 +546,7 @@ fun PriceListPane(onClose: () -> Unit) {
                         )
                         OutlinedTextField(
                             value = eCat,
+                            textStyle = dirTextStyle(eCat),
                             onValueChange = { eCat = it.take(24) },
                             label = { Text("التصنيف") },
                             singleLine = true,
@@ -544,6 +556,7 @@ fun PriceListPane(onClose: () -> Unit) {
                     Spacer(Modifier.height(4.dp))
                     OutlinedTextField(
                         value = eNote,
+                        textStyle = dirTextStyle(eNote),
                         onValueChange = { eNote = it.take(80) },
                         label = { Text("ملاحظة") },
                         singleLine = true,
@@ -552,6 +565,7 @@ fun PriceListPane(onClose: () -> Unit) {
                     Spacer(Modifier.height(4.dp))
                     OutlinedTextField(
                         value = eAlert,
+                        textStyle = dirTextStyle(eAlert),
                         onValueChange = { eAlert = priceNumOnly(it) },
                         label = { Text("نبيهني لو السعر زاد عن (اختياري)") },
                         singleLine = true,
@@ -633,6 +647,7 @@ fun PriceListPane(onClose: () -> Unit) {
                     ) {
                         OutlinedTextField(
                             value = newListName,
+                            textStyle = dirTextStyle(newListName),
                             onValueChange = { newListName = it.take(30) },
                             label = { Text("قائمة جديدة") },
                             singleLine = true,
@@ -700,6 +715,7 @@ fun PriceListPane(onClose: () -> Unit) {
             text = {
                 OutlinedTextField(
                     value = rnText,
+                    textStyle = dirTextStyle(rnText),
                     onValueChange = { rnText = it.take(30) },
                     label = { Text("الاسم") },
                     singleLine = true

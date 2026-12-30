@@ -112,6 +112,7 @@ fun FolderPickerDialog(current: String, onDismiss: () -> Unit, onPick: (String) 
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = newName,
+                    textStyle = dirTextStyle(newName),
                     onValueChange = { newName = it.take(30) },
                     label = { Text("مجلد جديد") },
                     singleLine = true,

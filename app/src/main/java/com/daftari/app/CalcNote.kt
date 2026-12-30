@@ -310,6 +310,7 @@ fun CalcNotePane(onClose: () -> Unit) {
                     ) {
                         OutlinedTextField(
                             value = line.note,
+                            textStyle = dirTextStyle(line.note),
                             onValueChange = { v ->
                                 persist(lines.map { if (it.id == line.id) it.copy(note = v.take(60)) else it })
                             },

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -68,6 +69,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -581,13 +584,47 @@ fun ClipboardPane(onClose: () -> Unit) {
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            // ---------- ٥٫٤٢: النصوص على طول (مفيش شاشة فولدر في النص)
+            // ---------- ٥٫٤٧: رأس مضغوط — سطر واحد: العنوان + العدّاد + تحديد + ⓘ
+            var menuOpen by remember { mutableStateOf(false) }
+            var showSearchBar by remember { mutableStateOf(false) }
+            var lineMenu by remember { mutableStateOf(false) }
+            var sortMenu by remember { mutableStateOf(false) }
+            fun restartService() {
+                val ok = ClipAccess.restart(context)
+                accessOn = ClipAccess.enabled(context)
+                accessLive = ClipAccess.serviceConnected(context)
+                if (!ok) ToastCompat.show(context, "شغّل الخدمة من إعدادات إمكانية الوصول", true)
+                else ToastCompat.show(context, "الخدمة اتعاد تشغيلها ✓")
+            }
+            fun toggleClipBubble() {
+                val on = !clipBubbleOn
+                clipBubbleOn = on
+                ClipPrefs.setClipBubble(context, on)
+                if (on) {
+                    if (ClipBubbleService.canDraw(context)) {
+                        ClipBubbleService.ensure(context)
+                        ToastCompat.show(context, "فقاعة حافظة النصوص ظهرت ✓")
+                    } else {
+                        ClipBubbleService.openOverlaySettings(context)
+                        ToastCompat.show(context, "اسمح بالظهور فوق التطبيقات", true)
+                    }
+                } else {
+                    ClipBubbleService.stop(context)
+                }
+            }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val alive = accessOn && accessLive
                 Text(
-                    "📋 النصوص المنسوخة",
+                    "⚡",
+                    fontSize = 13.sp,
+                    color = if (alive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    "النصوص المنسوخة",
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f)
                 )
@@ -595,156 +632,180 @@ fun ClipboardPane(onClose: () -> Unit) {
                     if (loading) "…" else "${entries.size} نص",
                     style = MaterialTheme.typography.labelSmall
                 )
-                TextButton(onClick = {
-                    selecting = !selecting
-                    selectedIds = emptySet()
-                }) { Text(if (selecting) "إلغاء التحديد" else "تحديد") }
-                TextButton(onClick = { showDiag = true }) { Text("ⓘ") }
+                TextButton(
+                    onClick = {
+                        selecting = !selecting
+                        selectedIds = emptySet()
+                    },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    modifier = Modifier.height(34.dp)
+                ) { Text(if (selecting) "إلغاء" else "تحديد") }
+                Box {
+                    TextButton(
+                        onClick = { menuOpen = true },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) { Text("ⓘ") }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    when {
+                                        alive -> "⚡ الخدمة مفعّلة ✓"
+                                        accessOn -> "⚡ الخدمة مفعّلة بس مش متصلة"
+                                        else -> "⚡ الخدمة غير مفعّلة"
+                                    },
+                                    color = if (alive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                    fontSize = 12.sp
+                                )
+                            },
+                            onClick = { menuOpen = false }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("🔄 إعادة تشغيل الخدمة") },
+                            onClick = { menuOpen = false; restartService() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("إعدادات إمكانية الوصول") },
+                            onClick = {
+                                menuOpen = false
+                                accessOn = ClipAccess.enabled(context)
+                                accessLive = ClipAccess.serviceConnected(context)
+                                showAccess = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("ⓘ تشخيص الحافظة") },
+                            onClick = { menuOpen = false; showDiag = true }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (clipBubbleOn) "📋 إخفاء الفقاعة العائمة" else "📋 إظهار الفقاعة العائمة") },
+                            onClick = { menuOpen = false; toggleClipBubble() }
+                        )
+                    }
+                }
             }
 
-            // ٥٫٤٣: حالة الخدمة (أخضر/أحمر) + إعادة التشغيل + إعدادات النظام + تشخيص الحافظة
+            // ٥٫٤٧: «حفظ من الحافظة» و«مسح الكل» — زرين صغيرين جنب بعض
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                val alive = accessOn && accessLive
-                Text(
-                    when {
-                        alive -> "⚡ الخدمة مفعّلة ✓"
-                        accessOn -> "⚡ الخدمة مفعّلة بس مش متصلة"
-                        else -> "⚡ الخدمة غير مفعّلة"
+                TextButton(
+                    onClick = {
+                        val raw = ClipStore.readClipboard(context)
+                        if (raw.isNullOrBlank()) {
+                            ToastCompat.show(context, "الحافظة فاضية", true)
+                        } else {
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) { ClipStore.addChecked(context, raw) }
+                                if (res.entry != null) {
+                                    ToastCompat.show(context, "اتحفظ ✓")
+                                    reload()
+                                } else if (res.duplicate) {
+                                    ToastCompat.show(context, "النص ده محفوظ قبل كده ✓")
+                                } else if (res.secret) {
+                                    ToastCompat.show(context, "اتجاهل: شكله كلمة مرور أو كود تحقق", true)
+                                } else {
+                                    ToastCompat.show(context, "مفيش نص يتحفظ")
+                                }
+                            }
+                        }
                     },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (alive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = {
-                    val ok = ClipAccess.restart(context)
-                    accessOn = ClipAccess.enabled(context)
-                    accessLive = ClipAccess.serviceConnected(context)
-                    if (!ok) ToastCompat.show(context, "شغّل الخدمة من إعدادات إمكانية الوصول", true)
-                    else ToastCompat.show(context, "الخدمة اتعاد تشغيلها ✓")
-                }) { Text("🔄 إعادة تشغيل الخدمة") }
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    modifier = Modifier.weight(1f).height(34.dp)
+                ) { Text("📋 حفظ من الحافظة", fontSize = 12.sp, maxLines = 1) }
+                TextButton(
+                    onClick = {
+                        if (entries.isEmpty()) {
+                            ToastCompat.show(context, "مفيش نصوص تتمسح")
+                            return@TextButton
+                        }
+                        val before = entries
+                        scope.launch {
+                            withContext(Dispatchers.IO) { ClipStore.clear(context) }
+                            reload()
+                            undoDelete(before, "اتمسح كل النصوص")
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    modifier = Modifier.weight(1f).height(34.dp)
+                ) { Text("🗑 مسح الكل", color = MaterialTheme.colorScheme.error, fontSize = 12.sp, maxLines = 1) }
             }
+
+            // ٥٫٤٧: البحث + عدد السطور + الترتيب — ٣ أزرار صغيرة في سطر واحد، كل واحد يفتح قائمة صغيرة
+            val linesLabel = when (lineMode) {
+                "1" -> "١"
+                "2" -> "٢"
+                "3" -> "٣"
+                "4" -> "٤"
+                else -> "كامل"
+            }
+            val sortLabel = if (sortMode == "new") "الأحدث" else "الأقدم"
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp).horizontalScroll(rememberScrollState()),
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                TextButton(onClick = {
-                    accessOn = ClipAccess.enabled(context)
-                    accessLive = ClipAccess.serviceConnected(context)
-                    showAccess = true
-                }) { Text("إعدادات إمكانية الوصول") }
-                TextButton(onClick = { showDiag = true }) { Text("ⓘ تشخيص الحافظة") }
-                TextButton(onClick = {
-                    val on = !clipBubbleOn
-                    clipBubbleOn = on
-                    ClipPrefs.setClipBubble(context, on)
-                    if (on) {
-                        if (ClipBubbleService.canDraw(context)) {
-                            ClipBubbleService.ensure(context)
-                            ToastCompat.show(context, "فقاعة حافظة النصوص ظهرت ✓")
-                        } else {
-                            ClipBubbleService.openOverlaySettings(context)
-                            ToastCompat.show(context, "اسمح بالظهور فوق التطبيقات", true)
-                        }
-                    } else {
-                        ClipBubbleService.stop(context)
-                    }
-                }) { Text(if (clipBubbleOn) "📋 إخفاء الفقاعة العائمة" else "📋 إظهار الفقاعة العائمة") }
-            }
-
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                TextButton(onClick = {
-                    val raw = ClipStore.readClipboard(context)
-                    if (raw.isNullOrBlank()) {
-                        ToastCompat.show(context, "الحافظة فاضية", true)
-                    } else {
-                        scope.launch {
-                            val res = withContext(Dispatchers.IO) { ClipStore.addChecked(context, raw) }
-                            if (res.entry != null) {
-                                ToastCompat.show(context, "اتحفظ ✓")
-                                reload()
-                            } else if (res.duplicate) {
-                                ToastCompat.show(context, "النص ده محفوظ قبل كده ✓")
-                            } else if (res.secret) {
-                                ToastCompat.show(context, "اتجاهل: شكله كلمة مرور أو كود تحقق", true)
-                            } else {
-                                ToastCompat.show(context, "مفيش نص يتحفظ")
-                            }
+                TextButton(
+                    onClick = {
+                        showSearchBar = !showSearchBar
+                        if (!showSearchBar) query = ""
+                    },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                    modifier = Modifier.weight(1f).height(32.dp)
+                ) { Text(if (showSearchBar) "🔍 إخفاء" else "🔍 بحث", fontSize = 11.5.sp, maxLines = 1) }
+                Box(Modifier.weight(1f)) {
+                    TextButton(
+                        onClick = { lineMenu = true },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                        modifier = Modifier.fillMaxWidth().height(32.dp)
+                    ) { Text("☰ سطور: $linesLabel", fontSize = 11.5.sp, maxLines = 1) }
+                    DropdownMenu(expanded = lineMenu, onDismissRequest = { lineMenu = false }) {
+                        for ((id, label) in listOf(
+                            "1" to "سطر واحد", "2" to "سطرين", "3" to "٣ سطور", "4" to "٤ سطور", "all" to "النص كامل"
+                        )) {
+                            DropdownMenuItem(
+                                text = { Text((if (lineMode == id) "✓ " else "   ") + label) },
+                                onClick = {
+                                    lineMode = id
+                                    ClipPrefs.setLines(context, id)
+                                    lineMenu = false
+                                }
+                            )
                         }
                     }
-                }) { Text("📋 حفظ من الحافظة") }
-                TextButton(onClick = {
-                    if (entries.isEmpty()) {
-                        ToastCompat.show(context, "مفيش نصوص تتمسح")
-                        return@TextButton
+                }
+                Box(Modifier.weight(1f)) {
+                    TextButton(
+                        onClick = { sortMenu = true },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                        modifier = Modifier.fillMaxWidth().height(32.dp)
+                    ) { Text("⇅ $sortLabel", fontSize = 11.5.sp, maxLines = 1) }
+                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                        for ((id, label) in listOf("new" to "الأحدث فوق", "old" to "الأقدم فوق")) {
+                            DropdownMenuItem(
+                                text = { Text((if (sortMode == id) "✓ " else "   ") + label) },
+                                onClick = {
+                                    sortMode = id
+                                    ClipPrefs.setSortOrder(context, id)
+                                    sortMenu = false
+                                }
+                            )
+                        }
                     }
-                    val before = entries
-                    scope.launch {
-                        withContext(Dispatchers.IO) { ClipStore.clear(context) }
-                        reload()
-                        undoDelete(before, "اتمسح كل النصوص")
-                    }
-                }) { Text("🗑 مسح الكل", color = MaterialTheme.colorScheme.error) }
-            }
-
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                label = { Text("ابحث في النصوص المنسوخة") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
-            )
-
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text("عدد السطور:", style = MaterialTheme.typography.labelSmall)
-                for ((id, label) in listOf(
-                    "1" to "١", "2" to "٢", "3" to "٣", "4" to "٤", "all" to "النص كامل"
-                )) {
-                    FilterChip(
-                        selected = lineMode == id,
-                        onClick = {
-                            lineMode = id
-                            ClipPrefs.setLines(context, id)
-                        },
-                        label = { Text(label) }
-                    )
                 }
             }
-
-            // ٥٫٤٢: الترتيب — الأحدث فوق (افتراضي) أو الأقدم فوق
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text("الترتيب:", style = MaterialTheme.typography.labelSmall)
-                for ((id, label) in listOf("new" to "الأحدث فوق", "old" to "الأقدم فوق")) {
-                    FilterChip(
-                        selected = sortMode == id,
-                        onClick = {
-                            sortMode = id
-                            ClipPrefs.setSortOrder(context, id)
-                        },
-                        label = { Text(label) }
-                    )
-                }
+            if (showSearchBar) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("ابحث في النصوص المنسوخة", fontSize = 12.sp) },
+                    singleLine = true,
+                    textStyle = dirTextStyle(query),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                )
             }
 
             // ٥٫٤٤: شريط التحديد المتعدد — تختار أكتر من نص وتعمل عليهم إجراء جماعي
@@ -993,12 +1054,15 @@ private fun ClipCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    highlight(e.text, query),
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = maxLines,
-                    overflow = TextOverflow.Ellipsis
-                )
+                AutoDir(e.text) {
+                    Text(
+                        highlight(e.text, query),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = maxLines,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -1056,11 +1120,32 @@ private fun ClipEditDialog(
     onSave: (String) -> Unit
 ) {
     var text by remember(entry.id) { mutableStateOf(entry.text) }
-    AlertDialog(
+    // ٥٫٤٧: النافذة بقت أكبر (~مرة ونص — قرابة ملء الشاشة) عشان تقلل التمرير
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text("تعديل النص") },
-        text = {
-            Column {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        androidx.compose.material3.Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.94f)
+                .padding(8.dp),
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Column(Modifier.fillMaxSize().padding(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "تعديل النص",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onDismiss) { Text("إلغاء") }
+                    TextButton(
+                        enabled = text.isNotBlank(),
+                        onClick = { onSave(text) }
+                    ) { Text("حفظ") }
+                }
                 Text(
                     Tools.stamp(entry.time),
                     fontSize = 10.sp,
@@ -1070,30 +1155,21 @@ private fun ClipEditDialog(
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
-                    minLines = 5,
-                    maxLines = 12,
-                    modifier = Modifier.fillMaxWidth()
+                    textStyle = dirTextStyle(text),
+                    modifier = Modifier.fillMaxWidth().weight(1f)
                 )
-                Text(
-                    "تقدر تحدّد أي جزء من النص وتنسخه (اضغط مطوّل على الكلمة) أو تنسخ الكل.",
-                    style = MaterialTheme.typography.labelSmall
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { onCopyAll(text) }) { Text("📋 نسخ الكل") }
+                    Text(
+                        "تقدر تحدّد أي جزء من النص وتنسخه (اضغط مطوّل على الكلمة).",
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = text.isNotBlank(),
-                onClick = { onSave(text) }
-            ) { Text("حفظ") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("إلغاء") }
         }
-    )
+    }
 }
 
 
@@ -1253,9 +1329,6 @@ class ClipAccessibilityService : AccessibilityService() {
     private var lastSeen = ""
     private var lastPollAt = 0L
     private var lastPkg = ""
-    private var selText: String? = null
-    private var selAt = 0L
-    private var selRun: Runnable? = null
     private var lastFocusedText = ""
     private var lastCaptureText = ""
     private var lastCaptureAt = 0L
@@ -1400,9 +1473,9 @@ class ClipAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * ٥٫٤٤: التحديد نفسه هو مصدر النص — من غير الاعتماد على قراءة الحافظة.
-     * أول ما يتكوّن تحديد بنمسكه (selText)، ولو فضل واقف ثانية بنحفظه على طول،
-     * ولما يتقفل/يتعمله «نسخ» بنحفظ النص المحدد فورًا.
+     * ٥٫٤٧: شيلنا الحفظ من التحديد خلاص — المستخدم كان بيحدد نص أو «تحديد الكل» أو يحذف
+     * فيتسجل في الحافظة من غير ما يعمل نسخ. دلوقتي الحفظ بس من تغيّر الحافظة الحقيقي
+     * (المستمع فوق + فحص الحافظة)، والتحديد بيتسجّل في التشخيص للعلم بس.
      */
     private fun handleSelection(e: AccessibilityEvent, now: Long) {
         if (e.isPassword) return
@@ -1410,49 +1483,9 @@ class ClipAccessibilityService : AccessibilityService() {
         if (full.isNotEmpty()) lastFocusedText = full
         val from = e.fromIndex
         val to = e.toIndex
-        if (from >= 0 && to >= 0 && from != to) {
-            if (full.isEmpty()) return
-            val a = minOf(from, to).coerceIn(0, full.length)
-            val b = maxOf(from, to).coerceIn(0, full.length)
-            if (b > a) {
-                val text = full.substring(a, b).trim()
-                if (text.isNotEmpty() && text.length <= ClipStore.MAX_LEN) {
-                    selText = text
-                    selAt = now
-                    ClipAccess.recordDiag(this, "تحديد نص", lastPkg, "نص: " + text.take(40).replace("\n", " "))
-                    // لو التحديد فضل ثابت ~٩٠٠ مللي (يعني المستخدم اختار وخلص) نمسكه كنسخ
-                    selRun?.let { runCatching { handler.removeCallbacks(it) } }
-                    val r = Runnable {
-                        try {
-                            if (!ClipPrefs.instantAccess(this)) return@Runnable
-                            val pending = selText
-                            if (!pending.isNullOrEmpty() && pending == text) {
-                                capture(pending)
-                                selText = null
-                            }
-                        } catch (_: Throwable) {
-                        }
-                    }
-                    selRun = r
-                    handler.postDelayed(r, 900L)
-                }
-            }
-            return
+        if (from >= 0 && to >= 0 && from != to && full.isNotEmpty()) {
+            ClipAccess.recordDiag(this, "تحديد نص (بدون حفظ)", lastPkg, "التحديد لوحده مش بيتسجل ✓")
         }
-        // التحديد اتقفل: النص المحدد هو اللي اتعمله نسخ — نحفظه من الحدث نفسه
-        selRun?.let { runCatching { handler.removeCallbacks(it) } }
-        selRun = null
-        val pending = selText
-        if (!pending.isNullOrEmpty() && now - selAt in 0L..30_000L) {
-            ClipAccess.recordDiag(this, "قفل التحديد", lastPkg, "نص: " + pending.take(40).replace("\n", " "))
-            selText = null
-            capture(pending)
-            return
-        }
-        // لو مفيش تحديد محفوظ: نجرّب الحافظة كطريق إضافي
-        val r = readClip("قفل التحديد", log = false)
-        val c = r.text?.trim().orEmpty()
-        if (c.isNotEmpty() && c != lastSeen) capture(c)
     }
 
     /** ٥٫٤٤: نص اتغير — نسجّله في التشخيص بالـpackage والنص؛ لو فيه تحديد بنمسكه زي التحديد العادي. */
@@ -1463,22 +1496,9 @@ class ClipAccessibilityService : AccessibilityService() {
             lastFocusedText = full
             ClipAccess.recordDiag(this, "نص اتغير", lastPkg, "نص: " + full.take(40).replace("\n", " "))
         }
-        val from = e.fromIndex
-        val to = e.toIndex
-        if (from >= 0 && to >= 0 && from != to && full.isNotEmpty()) {
-            val a = minOf(from, to).coerceIn(0, full.length)
-            val b = maxOf(from, to).coerceIn(0, full.length)
-            if (b > a) {
-                val text = full.substring(a, b).trim()
-                if (text.isNotEmpty()) {
-                    selText = text
-                    selAt = now
-                }
-            }
-        }
     }
 
-    /** دوس «نسخ / نسخ الكل / Copy / نسخ النص»: نحفظ آخر نص محدد فورًا من غير ما نستنى الحافظة. */
+    /** دوس «نسخ / نسخ الكل / Copy / نسخ النص»: نقرا الحافظة الحقيقية بعد لحظة ونحفظ اللي اتغير بس. */
     private fun handleClick(e: AccessibilityEvent) {
         val label = (eventText(e) + " " + (e.contentDescription?.toString().orEmpty())).lowercase()
         if (!label.contains("نسخ") && !label.contains("copy")) return
@@ -1486,19 +1506,9 @@ class ClipAccessibilityService : AccessibilityService() {
         handler.postDelayed({
             try {
                 if (!ClipPrefs.instantAccess(this)) return@postDelayed
-                selRun?.let { runCatching { handler.removeCallbacks(it) } }
-                selRun = null
-                val pending = selText
                 val r = readClip("بعد دوس نسخ", log = true)
                 val c = r.text?.trim().orEmpty()
-                val text = when {
-                    !pending.isNullOrEmpty() -> pending
-                    c.isNotEmpty() && c != lastSeen -> c
-                    c.isNotEmpty() -> c
-                    else -> ""
-                }
-                selText = null
-                if (text.isNotEmpty()) capture(text)
+                if (c.isNotEmpty() && c != lastSeen) capture(c)
             } catch (_: Throwable) {
             }
         }, 250L)
@@ -1541,7 +1551,6 @@ class ClipAccessibilityService : AccessibilityService() {
             clipListener?.let { owner -> clipManager?.removePrimaryClipChangedListener(owner) }
         }
         clipListener = null
-        selRun = null
         handler.removeCallbacksAndMessages(null)
         ClipAccess.markService(false, this)
         super.onDestroy()
@@ -1666,7 +1675,7 @@ fun ClipAccessHelpDialog(onDismiss: () -> Unit) {
                         "2. دوّر على «دفتري» → «حفظ تلقائي فوري — حافظة النصوص» ودوس عليه.\n" +
                         "3. شغّل المفتاح (On) ووافق على الرسالة.\n" +
                         "4. ارجع لدفتري — وشغّل كمان «حفظ تلقائي فوري (إمكانية الوصول)» من الإعدادات ← حافظة النصوص.\n\n" +
-                        "بعد كده: أي نص تنسخه في أي تطبيق يتسجّل فورًا (الخدمة بتاخد النص المحدد من الشاشة نفسها مش من الحافظة، فاللي تنسخه واحد ورا التاني بيتحفظ كله)، ويجيلك إشعار «📋 اتسجل في حافظة النصوص» فيه زرّين: «حفظ» و«تراجع» (يشيل الحفظ).",
+                        "بعد كده: أي نص تنسخه في أي تطبيق يتسجّل فورًا من تغيّر الحافظة الحقيقي، ويجيلك إشعار «📋 اتسجل في حافظة النصوص» فيه زرّين: «حفظ» و«تراجع» (يشيل الحفظ). تحديد النص لوحده أو تحديد الكل أو الحذف مش بيتسجّلوا — الحفظ للنسخ الحقيقي بس.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }

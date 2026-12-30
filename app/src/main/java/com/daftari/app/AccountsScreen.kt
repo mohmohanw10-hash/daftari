@@ -431,6 +431,7 @@ private fun AccountDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = name,
+                    textStyle = dirTextStyle(name),
                     onValueChange = { name = it.take(40) },
                     label = { Text("اسم الحساب (مثال: المحل)") },
                     singleLine = true,
@@ -443,6 +444,7 @@ private fun AccountDialog(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             OutlinedTextField(
                                 value = row.name,
+                                textStyle = dirTextStyle(row.name),
                                 onValueChange = { v ->
                                     val copy = rows.toMutableList()
                                     copy[idx] = row.copy(name = v.take(30))
@@ -523,6 +525,7 @@ private fun AmountDialog(
             Column {
                 OutlinedTextField(
                     value = amount,
+                    textStyle = dirTextStyle(amount),
                     onValueChange = { amount = it.take(14) },
                     label = { Text("المبلغ") },
                     singleLine = true,
@@ -532,6 +535,7 @@ private fun AmountDialog(
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = note,
+                    textStyle = dirTextStyle(note),
                     onValueChange = { note = it.take(80) },
                     label = { Text("ملاحظة (اختياري)") },
                     singleLine = true,
@@ -574,6 +578,7 @@ private fun EditEntryDialog(
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
                     value = amount,
+                    textStyle = dirTextStyle(amount),
                     onValueChange = { amount = it.take(14) },
                     label = { Text("المبلغ") },
                     singleLine = true,
@@ -583,6 +588,7 @@ private fun EditEntryDialog(
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = note,
+                    textStyle = dirTextStyle(note),
                     onValueChange = { note = it.take(80) },
                     label = { Text("ملاحظة (اختياري)") },
                     singleLine = true,
@@ -624,6 +630,7 @@ private fun EditCountDialog(
             Column {
                 OutlinedTextField(
                     value = value,
+                    textStyle = dirTextStyle(value),
                     onValueChange = { value = it.take(12) },
                     label = { Text("اكتب الرقم (زي 31.5)") },
                     singleLine = true,

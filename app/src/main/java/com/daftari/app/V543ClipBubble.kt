@@ -163,7 +163,17 @@ class ClipBubbleService : Service() {
                         ExtraPrefs.putInt(this, "clip_bubble_x", p.x)
                         ExtraPrefs.putInt(this, "clip_bubble_y", p.y)
                     } else {
-                        openClipboard()
+                        // ٥٫٤٧: تبديل — لو «حافظة النصوص» مفتوحة قدامنا نقفلها ونرجّع للي كان عليه، وإلا نفتحها
+                        if (onScreen && MainActivity.visibleNow) {
+                            val act = closeAction
+                            if (act != null) {
+                                android.os.Handler(android.os.Looper.getMainLooper()).post { act.invoke() }
+                            } else {
+                                openClipboard()
+                            }
+                        } else {
+                            openClipboard()
+                        }
                     }
                     tv.animate().alpha(0.58f).setDuration(200).start()
                     true
@@ -187,6 +197,7 @@ class ClipBubbleService : Service() {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_TOOLS)
                 putExtra(MainActivity.EXTRA_SUBTAB, "clipboard")
+                putExtra(MainActivity.EXTRA_FROM_CLIP_BUBBLE, true)
             }
             startActivity(i)
         }
@@ -246,6 +257,13 @@ class ClipBubbleService : Service() {
         @Volatile
         var running: Boolean = false
 
+        /** ٥٫٤٧: هل شاشة «حافظة النصوص» هي اللي في المقدمة دلوقتي؟ وإزاي نقفلها ونرجّع. */
+        @Volatile
+        var onScreen: Boolean = false
+
+        @Volatile
+        var closeAction: (() -> Unit)? = null
+
         fun canDraw(ctx: Context): Boolean = Settings.canDrawOverlays(ctx)
 
         fun isWanted(ctx: Context): Boolean = ClipPrefs.clipBubble(ctx) && canDraw(ctx)
@@ -284,6 +302,12 @@ class ClipBubbleService : Service() {
             }
         }
     }
+}
+
+/** ٥٫٤٧: هل «حافظة النصوص» اتفتحت من فقاعة الحافظة نفسها (عشان الإغلاق يرجّع لنفس التطبيق اللي قبله)؟ */
+object ClipBubbleNav {
+    @Volatile
+    var fromBubble: Boolean = false
 }
 
 /** زر «إخفاء» في إشعار فقاعة حافظة النصوص. */

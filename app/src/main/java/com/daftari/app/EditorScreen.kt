@@ -619,6 +619,7 @@ fun NoteEditorLegacy(docId: String, settings: Settings, onClose: () -> Unit) {
 
         OutlinedTextField(
             value = state.doc.title,
+            textStyle = dirTextStyle(state.doc.title),
             onValueChange = { state.setTitle(it) },
             label = { Text("عنوان الملاحظة") },
             singleLine = true,

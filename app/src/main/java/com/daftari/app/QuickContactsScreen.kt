@@ -87,6 +87,7 @@ fun QCountryPicker(
                     Column {
                         OutlinedTextField(
                             value = search,
+                            textStyle = dirTextStyle(search),
                             onValueChange = { search = it.take(30) },
                             label = { Text("ابحث باسم البلد أو المفتاح") },
                             singleLine = true,
@@ -406,6 +407,7 @@ fun QuickContactsPane(onClose: () -> Unit) {
                         ) {
                             OutlinedTextField(
                                 value = addName,
+                                textStyle = dirTextStyle(addName),
                                 onValueChange = { addName = it.take(60) },
                                 label = { Text("الاسم") },
                                 singleLine = true,
@@ -420,6 +422,7 @@ fun QuickContactsPane(onClose: () -> Unit) {
                             ) {
                                 OutlinedTextField(
                                     value = n.phone,
+                                    textStyle = dirTextStyle(n.phone),
                                     onValueChange = { v ->
                                         addNums = addNums.mapIndexed { k, it -> if (k == i) it.copy(phone = v.take(20)) else it }
                                     },
@@ -463,6 +466,7 @@ fun QuickContactsPane(onClose: () -> Unit) {
                         }
                         OutlinedTextField(
                             value = addNote,
+                            textStyle = dirTextStyle(addNote),
                             onValueChange = { addNote = it.take(120) },
                             label = { Text("ملاحظة (اختياري)") },
                             singleLine = true,
@@ -476,6 +480,7 @@ fun QuickContactsPane(onClose: () -> Unit) {
         item {
             OutlinedTextField(
                 value = query,
+                textStyle = dirTextStyle(query),
                 onValueChange = { query = it },
                 label = { Text("ابحث بالاسم أو الرقم") },
                 singleLine = true,
@@ -697,6 +702,7 @@ fun QuickContactsPane(onClose: () -> Unit) {
                     Spacer(Modifier.height(4.dp))
                     OutlinedTextField(
                         value = phoneQuery,
+                        textStyle = dirTextStyle(phoneQuery),
                         onValueChange = { phoneQuery = it },
                         label = { Text("ابحث بالاسم أو الرقم") },
                         singleLine = true,
@@ -829,6 +835,7 @@ private fun QContactEditDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = name,
+                    textStyle = dirTextStyle(name),
                     onValueChange = { name = it.take(60) },
                     label = { Text("الاسم") },
                     singleLine = true,
@@ -839,6 +846,7 @@ private fun QContactEditDialog(
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         OutlinedTextField(
                             value = n.phone,
+                            textStyle = dirTextStyle(n.phone),
                             onValueChange = { v ->
                                 nums = nums.mapIndexed { k, it -> if (k == i) it.copy(phone = v.take(20)) else it }
                             },
@@ -875,6 +883,7 @@ private fun QContactEditDialog(
                 Spacer(Modifier.height(4.dp))
                 OutlinedTextField(
                     value = note,
+                    textStyle = dirTextStyle(note),
                     onValueChange = { note = it.take(120) },
                     label = { Text("ملاحظة (اختياري)") },
                     singleLine = true,

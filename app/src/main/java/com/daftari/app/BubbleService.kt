@@ -1000,8 +1000,12 @@ class BubbleService : Service() {
 
             // ٥٫٤٣: نفس عرض الفقاعة (٢٦٠dp) والزيادة في الطول بس — والمساحة الكلية بتتقسم على الأزرار،
             // ولو الأدوات زادت بعدين الأزرار تصغر تدريجياً عشان تستوعب الكل
-            val allToolsCount = BubbleTools.visible(this@BubbleService).size
-            val toolRows = ((allToolsCount + 4) / 5).coerceAtLeast(1)
+            // ٥٫٤٧: المثبتة بتظهر فوق بس — مش بتتكرر في شبكة «كل الأدوات»
+            val hasPinsNow = BubbleTools.hasPins(this@BubbleService)
+            val pinnedNowSet = if (hasPinsNow) pinnedDests().map { it.action }.toSet() else emptySet()
+            val allToolsNow = BubbleTools.visible(this@BubbleService)
+            val gridToolsCount = maxOf(1, allToolsNow.count { !pinnedNowSet.contains(it.action) })
+            val toolRows = ((gridToolsCount + 4) / 5).coerceAtLeast(1)
             val gridAreaH = dp(520)
             val cellH = (gridAreaH / toolRows).coerceIn(dp(30), dp(72))
             val gridH = minOf(gridAreaH, toolRows * cellH)
@@ -1076,7 +1080,7 @@ class BubbleService : Service() {
                 gridBox.removeAllViews()
                 val all = BubbleTools.visible(this@BubbleService)
                 val qq = q.trim()
-                val list = if (qq.isEmpty()) all else all.filter {
+                val list = if (qq.isEmpty()) all.filter { !pinnedNowSet.contains(it.action) } else all.filter {
                     it.label.contains(qq) || it.action.contains(qq, ignoreCase = true)
                 }
                 if (list.isEmpty()) {

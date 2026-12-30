@@ -292,6 +292,7 @@ fun ShoppingScreen(docId: String, onClose: () -> Unit) {
         ) {
             OutlinedTextField(
                 value = draft,
+                textStyle = dirTextStyle(draft),
                 onValueChange = { draft = it },
                 label = { Text("بند جديد") },
                 singleLine = true,

@@ -238,6 +238,7 @@ fun VaultPane(onClose: () -> Unit) {
                 Column {
                     OutlinedTextField(
                         value = addQuery,
+                        textStyle = dirTextStyle(addQuery),
                         onValueChange = { addQuery = it },
                         label = { Text("دور على ملاحظة") },
                         singleLine = true,

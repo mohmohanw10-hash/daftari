@@ -159,6 +159,7 @@ fun NoteClassifyDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = newFolder,
+                        textStyle = dirTextStyle(newFolder),
                         onValueChange = { newFolder = it.take(24) },
                         label = { Text("مجلد جديد", fontSize = 11.sp) },
                         singleLine = true,
@@ -211,6 +212,7 @@ fun NoteClassifyDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = tagText,
+                        textStyle = dirTextStyle(tagText),
                         onValueChange = { tagText = it.take(20) },
                         label = { Text("وسم جديد (شغل، فواتير…)", fontSize = 11.sp) },
                         singleLine = true,

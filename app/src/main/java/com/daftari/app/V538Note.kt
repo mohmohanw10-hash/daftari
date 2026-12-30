@@ -1027,7 +1027,10 @@ fun V538NoteHost(
                     value = state.doc.title,
                     onValueChange = { state.setTitle(it) },
                     singleLine = true,
-                    textStyle = TextStyle(color = fg, fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                    textStyle = TextStyle(
+                        color = fg, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                        textDirection = TextDir.textDirOfOrNull(state.doc.title)
+                    ),
                     cursorBrush = SolidColor(accent),
                     modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
                     decorationBox = { inner ->
@@ -1220,6 +1223,7 @@ fun V538NoteHost(
                 ) {
                     OutlinedTextField(
                         value = query,
+                        textStyle = dirTextStyle(query),
                         onValueChange = { query = it; hitIndex = 0 },
                         placeholder = { Text("ابحث في الملاحظة") },
                         singleLine = true,
@@ -1288,7 +1292,8 @@ fun V538NoteHost(
                             fontSize = baseSp.sp,
                             lineHeight = lineSp,
                             fontFamily = FontFamily.SansSerif,
-                            textAlign = align
+                            textAlign = align,
+                            textDirection = TextDir.textDirOfOrNull(tf.text)
                         ),
                         visualTransformation = V538Visual(rich, baseSp, matches),
                         cursorBrush = SolidColor(accent),

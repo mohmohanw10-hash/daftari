@@ -360,6 +360,7 @@ fun LinksPane(initialUrl: String? = null, onClose: () -> Unit = {}) {
         ) {
             OutlinedTextField(
                 value = query,
+                textStyle = dirTextStyle(query),
                 onValueChange = { query = it },
                 label = { Text("دوّر بالعنوان أو الموقع") },
                 singleLine = true,
@@ -444,6 +445,7 @@ fun LinksPane(initialUrl: String? = null, onClose: () -> Unit = {}) {
             text = {
                 OutlinedTextField(
                     value = addText,
+                    textStyle = dirTextStyle(addText),
                     onValueChange = { addText = it },
                     label = { Text("الرابط") },
                     singleLine = true,
@@ -477,6 +479,7 @@ fun LinksPane(initialUrl: String? = null, onClose: () -> Unit = {}) {
             text = {
                 OutlinedTextField(
                     value = folderText,
+                    textStyle = dirTextStyle(folderText),
                     onValueChange = { folderText = it },
                     label = { Text("اسم الفولدر (فاضي = بدون فولدر)") },
                     singleLine = true,
@@ -1070,6 +1073,7 @@ fun LinkReaderView(url: String, onBack: () -> Unit) {
             ) {
                 OutlinedTextField(
                     value = findQ,
+                    textStyle = dirTextStyle(findQ),
                     onValueChange = {
                         findQ = it
                         findIdx = 0
@@ -1424,6 +1428,7 @@ fun LinkReaderToolPane(onClose: () -> Unit = {}) {
     Column(Modifier.fillMaxSize().padding(10.dp)) {
         OutlinedTextField(
             value = urlText,
+            textStyle = dirTextStyle(urlText),
             onValueChange = { urlText = it },
             label = { Text("الرابط") },
             singleLine = true,

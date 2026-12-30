@@ -219,6 +219,7 @@ fun CalcPanel(onExitFull: (() -> Unit)? = null, onBack: (() -> Unit)? = null) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     OutlinedTextField(
                         value = st.renameText,
+                        textStyle = dirTextStyle(st.renameText),
                         onValueChange = { st.renameText = it.take(30) },
                         label = { Text("اسم قصير") },
                         singleLine = true,
@@ -264,6 +265,7 @@ fun CalcPanel(onExitFull: (() -> Unit)? = null, onBack: (() -> Unit)? = null) {
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
                         value = st.labelText,
+                        textStyle = dirTextStyle(st.labelText),
                         onValueChange = { st.labelText = it },
                         label = { Text("أي كلام يظهر جنب الرقم — مفتوح بلا حد") },
                         singleLine = true,

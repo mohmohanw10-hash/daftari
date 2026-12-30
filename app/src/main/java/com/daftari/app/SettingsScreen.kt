@@ -265,6 +265,7 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
 
         OutlinedTextField(
             value = q,
+            textStyle = dirTextStyle(q),
             onValueChange = { q = it },
             label = { Text("ابحث في الإعدادات") },
             singleLine = true,
@@ -843,6 +844,7 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(
                     value = plCurrency,
+                    textStyle = dirTextStyle(plCurrency),
                     onValueChange = {
                         plCurrency = it.take(8)
                         PricePrefs.setCurrency(context, it)
@@ -853,6 +855,7 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
                 )
                 OutlinedTextField(
                     value = plUnit,
+                    textStyle = dirTextStyle(plUnit),
                     onValueChange = {
                         plUnit = it.take(16)
                         PricePrefs.setDefaultUnit(context, it)
@@ -922,6 +925,7 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(
                     value = plStepA,
+                    textStyle = dirTextStyle(plStepA),
                     onValueChange = { v ->
                         plStepA = v.filter { c -> c.isDigit() || c == '.' }.take(8)
                         plStepA.toDoubleOrNull()?.let { PricePrefs.setStepA(context, it) }
@@ -932,6 +936,7 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
                 )
                 OutlinedTextField(
                     value = plStepB,
+                    textStyle = dirTextStyle(plStepB),
                     onValueChange = { v ->
                         plStepB = v.filter { c -> c.isDigit() || c == '.' }.take(8)
                         plStepB.toDoubleOrNull()?.let { PricePrefs.setStepB(context, it) }
@@ -2052,6 +2057,7 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
                             Spacer(Modifier.height(6.dp))
                             OutlinedTextField(
                                 value = p1,
+                                textStyle = dirTextStyle(p1),
                                 onValueChange = { p1 = it },
                                 label = { Text("كلمة السر") },
                                 singleLine = true,
@@ -2061,6 +2067,7 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
                             Spacer(Modifier.height(6.dp))
                             OutlinedTextField(
                                 value = p2,
+                                textStyle = dirTextStyle(p2),
                                 onValueChange = { p2 = it },
                                 label = { Text("تأكيد كلمة السر") },
                                 singleLine = true,
@@ -2115,6 +2122,7 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
                             Spacer(Modifier.height(6.dp))
                             OutlinedTextField(
                                 value = p1,
+                                textStyle = dirTextStyle(p1),
                                 onValueChange = { p1 = it },
                                 label = { Text("كلمة السر") },
                                 singleLine = true,
@@ -2312,6 +2320,7 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
             ) {
                 OutlinedTextField(
                     value = pdfFolderText,
+                    textStyle = dirTextStyle(pdfFolderText),
                     onValueChange = { pdfFolderText = it },
                     label = { Text("أو اكتب مجلد جوه Download (مثلاً Download/فواتير)") },
                     singleLine = true,
@@ -2948,6 +2957,26 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
                     "• تحديد متعدد: زرار «تحديد» في شاشة حافظة النصوص — تختار أكتر من نص (مربعات ⬜/☑️) وتعمل عليهم إجراء جماعي: «📋 نسخ الكل»، «📌 تثبيت»، «📤 مشاركة»، «🗑 حذف» — مع عدّاد «المختار: N» و«تحديد الكل».\n" +
                     "• فقاعة حافظة النصوص العائمة بقت نُص حجمها (~٢٠dp بدل ٤٠dp) — لسه شبه شفافة وتتسحب.\n" +
                     "• «ⓘ تشخيص الحافظة» بيعرض كمان «عدد النصوص المحفوظة» عشان تتأكد إن كل النسخ اتسجلت.",
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+
+        // ------------------------------------------------ ٥٫٤٧: الجديد
+        SettingsCard(query = q, title = "٥٫٤٧: الجديد") {
+            Text(
+                "• حافظة النصوص: الصفحة بقت مضغوطة — سطر عنوان واحد فيه العنوان والعدّاد و«تحديد» وⓘ (حالة الخدمة وإعادة التشغيل وإعدادات إمكانية الوصول والتشخيص والفقاعة جواها)، «حفظ من الحافظة» و«مسح الكل» جنب بعض، والبحث وعدد السطور والترتيب ٣ أزرار صغيرة في سطر واحد كل واحد يفتح قائمة صغيرة. ونافذة «تعديل النص» بقت أكبر (~مرة ونص).
+" +
+                    "• الحفظ التلقائي بإمكانية الوصول بقى يحفظ النسخ الحقيقي بس (تغيّر الحافظة) — مش هيحفظ تاني لما تحدد نص أو تعمل تحديد الكل أو تحذف، ومفيش مؤقت ٩٠٠ مللي للتحديد.
+" +
+                    "• فقاعة «حافظة النصوص» بقت تبديل: ضغطة تفتح، وضغطة تانية تقفل وترجّعك لنفس الصفحة اللي كنت عليها بضغطة واحدة.
+" +
+                    "• اتجاه النص يتبع لغته في كل مكان (عربي RTL / إنجليزي وفرنسي LTR) — بطاقات النصوص، نافذة التعديل، الملاحظات، الحاسبة، وخانات البحث — فعلامات الترقيم بقت في مكانها الصح.
+" +
+                    "• كيبورد دفتري: صف الأرقام الثابت اتشال وبقت أرقام صغيرة في ركن الصف العلوي للحروف (١–٠ / 1–0) والضغط المطوّل على الحرف يكتب الرقم؛ الضغط المطوّل على الحروف بيعرض أشكالها (ا → أ إ آ ٱ، و → ؤ، ي → ى ئ، ه → ة)؛ الفاصلة ، و , اتضافت لصفحة الرموز؛ زر 😊 ضغطة = فاصلة حسب اللغة والضغط المطوّل = صفحة الإيموجي؛ وزر 🕘 مكان «اختيار الكيبورد» في شريط الأدوات بيظهر/يخفي شريط آخر ٣ منسوخات (واختيار الكيبورد لسه في ☰).
+" +
+                    "• الكتابة بالصوت بقت بتلحق النص الجديد بعد القديم (مش بتستبدله) من غير هزة أو قفز مؤشر، مع مسافة بين الجمل، وتحسين التعرف الأونلاين (Partial results) والأوفلاين (Vosk أو الجهاز) في العربي والإنجليزي والفرنسي.
+" +
+                    "• فقاعة دفتري: الأدوات المثبتة تظهر في «المثبتة» فوق بس ومش بتتكرر في شبكة «كل الأدوات» — ولو شلت التثبيت ترجع للشبكة.",
                 style = MaterialTheme.typography.labelSmall
             )
         }
@@ -3610,7 +3639,7 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
 
         SettingsCard(query = q, title = "عن دفتري") {
             Text(
-                "دفتري ٥٫٤٦٫١ — محرر ملاحظات ومسجل صوتي وأدوات ومسبحة ومواقيت صلاة وأذان وقبلة وماسح مستندات وكيبورد دفتري، كله على جهازك من غير إنترنت.",
+                "دفتري ٥٫٤٧ — محرر ملاحظات ومسجل صوتي وأدوات ومسبحة ومواقيت صلاة وأذان وقبلة وماسح مستندات وكيبورد دفتري، كله على جهازك من غير إنترنت.",
                 style = MaterialTheme.typography.bodySmall
             )
             Spacer(Modifier.height(4.dp))
@@ -3767,6 +3796,7 @@ private val settingsKeywords = mapOf(
     "كيبورد دفتري" to "كيبورد لوحة مفاتيح مفاتيح keyboard IME افتراضي مزامنة الحافظة عربي انجليزي فرنسي رموز صوت كتابة بالصوت أوفلاين تحميل موديل حجم صغير متوسط كبير تحديد الكل نسخ لصق مسح الكل حافظة النصوص تفعيل اختيار الكيبورد مايك تشكيل سامسونج تلتين اقتراح الكلمة التالية شريط الاقتراحات اقتراحات تعلم الكلمات n-gram إكمال الكلمة مسح تعلم الاقتراحات ٤ صفوف ذ إيموجي أسهم مؤشر منسوخات تصحيح الإملاء صوت اهتزاز الوضع السابق مسافة تلقائية حرف كبير",
     "٥٫٤٥: الجديد" to "٥٫٤٥ جديد كيبورد لوحة مفاتيح حافظة النصوص مزامنة صوت موديل عربي أوفلاين اقتراح الكلمة التالية شريط الاقتراحات تعلم",
     "٥٫٤٦: الجديد" to "٥٫٤٦ جديد كيبورد لوحة مفاتيح ٤ صفوف حروف ذ إيموجي أسهم مؤشر منسوخات تصحيح إملاء صوت اهتزاز مسافة الوضع السابق اختيار الكيبورد",
+    "٥٫٤٧: الجديد" to "٥٫٤٧ جديد حافظة النصوص صفحة مضغوطة نافذة التعديل أكبر اتجاه النص فقاعة تبديل أشكال الحروف أرقام خلف الصف العلوي الفاصلة زر الإيموجي الكتابة بالصوت إلحاق مسافة المثبتة كيبورد دفتري",
     "عن دفتري" to "إصدار نسخة عن معلومات عن"
 )
 

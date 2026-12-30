@@ -283,6 +283,7 @@ fun ReaderScreenLegacy(doc: Doc, onClose: () -> Unit, initialQuery: String? = nu
                 if (searching) {
                     OutlinedTextField(
                         value = query,
+                        textStyle = dirTextStyle(query),
                         onValueChange = {
                             query = it
                             hitIndex = 0

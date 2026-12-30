@@ -58,6 +58,7 @@ fun TranscriptReviewDialog(
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = text,
+                    textStyle = dirTextStyle(text),
                     onValueChange = { text = it },
                     label = { Text("نص التسجيل") },
                     minLines = 4,

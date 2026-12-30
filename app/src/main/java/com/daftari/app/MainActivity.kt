@@ -128,6 +128,7 @@ class MainActivity : ComponentActivity() {
                     tab = it
                     sub = null
                     settingsOpen = false
+                    ClipBubbleNav.fromBubble = false
                 },
                 onOpenSettings = { settingsOpen = true },
                 onCloseSettings = { settingsOpen = false }
@@ -144,6 +145,7 @@ class MainActivity : ComponentActivity() {
     /** 5.29: أول ما التطبيق يظهر (أول مرة أو رجوع من الخلفية) الفقاعة تتأكد إنها ظاهرة. */
     override fun onResume() {
         super.onResume()
+        visibleNow = true
         runCatching { BubbleService.onAppOpened(this) }
         // ٥٫٤١: الحفظ التلقائي من الحافظة أول ما دفتري تتفتح (أندرويد ١٠+ بيمنع القراءة في الخلفية)
         runCatching {
@@ -154,6 +156,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onPause() {
+        visibleNow = false
+        super.onPause()
     }
 
     /** ٥٫٩: الخزنة السرية بتقفل أول ما التطبيق يروح ورا. */
@@ -189,6 +196,9 @@ class MainActivity : ComponentActivity() {
         }
         if (intent.hasExtra(EXTRA_SUBTAB)) {
             sub = intent.getStringExtra(EXTRA_SUBTAB)
+            ClipBubbleNav.fromBubble = intent.getBooleanExtra(EXTRA_FROM_CLIP_BUBBLE, false) &&
+                sub == "clipboard"
+            if (sub == "clipboard") signals.linkTick++
         }
         // ٥٫٤٥: فتح الإعدادات من قايمة كيبورد دفتري
         if (intent.getBooleanExtra(EXTRA_OPEN_SETTINGS, false)) {
@@ -515,6 +525,10 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_ACCOUNT_ID = "acct_open_id"
         const val EXTRA_ACCOUNT_ADD = "acct_add_counter"
         const val EXTRA_OPEN_SETTINGS = "open_settings"
+        const val EXTRA_FROM_CLIP_BUBBLE = "from_clip_bubble"
+
+        @Volatile
+        var visibleNow: Boolean = false
 
         const val TAB_QUICK = "quick"
 

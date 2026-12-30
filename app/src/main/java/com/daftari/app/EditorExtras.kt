@@ -205,6 +205,7 @@ fun TableSizeDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = rows,
+                        textStyle = dirTextStyle(rows),
                         onValueChange = { rows = it.filter { c -> c.isDigit() }.take(2) },
                         label = { Text("صفوف") },
                         singleLine = true,
@@ -212,6 +213,7 @@ fun TableSizeDialog(
                     )
                     OutlinedTextField(
                         value = cols,
+                        textStyle = dirTextStyle(cols),
                         onValueChange = { cols = it.filter { c -> c.isDigit() }.take(2) },
                         label = { Text("أعمدة") },
                         singleLine = true,

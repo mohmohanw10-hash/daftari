@@ -351,6 +351,7 @@ fun Cn535Pane(onClose: () -> Unit) {
                         ) {
                             OutlinedTextField(
                                 value = line.note,
+                                textStyle = dirTextStyle(line.note),
                                 onValueChange = { v ->
                                     updateLines(active.id) { list ->
                                         list.map { if (it.id == line.id) it.copy(note = v.take(60)) else it }
@@ -505,6 +506,7 @@ fun Cn535Pane(onClose: () -> Unit) {
             text = {
                 OutlinedTextField(
                     value = newSheetName,
+                    textStyle = dirTextStyle(newSheetName),
                     onValueChange = { newSheetName = it.take(40) },
                     label = { Text("اسم الورقة") },
                     singleLine = true
@@ -535,6 +537,7 @@ fun Cn535Pane(onClose: () -> Unit) {
             text = {
                 OutlinedTextField(
                     value = renameSheetText,
+                    textStyle = dirTextStyle(renameSheetText),
                     onValueChange = { renameSheetText = it.take(40) },
                     label = { Text("الاسم") },
                     singleLine = true

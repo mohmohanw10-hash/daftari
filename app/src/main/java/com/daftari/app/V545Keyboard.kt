@@ -1135,6 +1135,12 @@ class DaftariKeyboardService : InputMethodService() {
     private var voiceThread: Thread? = null
     private var speech: SpeechRecognizer? = null
     private var voiceLastPartial = ""
+    // ٥٫٤٧: النص المؤقت الحالي (composing) + رقم جلسة الاستماع عشان النتايج القديمة تتجاهل
+    private var voiceComposing = ""
+    private var voiceSession = 0
+    private var voicePartialPending: String? = null
+    private var voicePartialSession = 0
+    private val voicePartialRunnable = Runnable { flushVoicePartial() }
 
     // ------------------------------------------------ الألوان
     private val night: Boolean
@@ -1561,7 +1567,14 @@ class DaftariKeyboardService : InputMethodService() {
         add("لصق", 0.95f, false, "لصق") { pasteFromClipboard() }
         add("📋", 0.8f, true, "حافظة النصوص") { openClipboardScreen() }
         voiceButton = add(if (voiceActive) "⏹" else "🎤", 0.8f, true, "كتابة بالصوت") { toggleVoice() }
-        add("⌨", 0.8f, true, "اختيار الكيبورد") { openPicker() }
+        // ٥٫٤٧: زر شريط آخر ٣ منسوخات بدل «اختيار الكيبورد» (الاختيار لسه في ☰)
+        val stripBtn = add("🕘", 0.8f, true, "إظهار أو إخفاء شريط آخر المنسوخات") {
+            val on = !KbPrefs.clipStrip(this)
+            KbPrefs.setClipStrip(this, on)
+            ToastCompat.show(this, if (on) "شريط آخر المنسوخات ظهر" else "اتخفى شريط آخر المنسوخات")
+            rebuildKeeping(page)
+        }
+        stripBtn.alpha = if (KbPrefs.clipStrip(this)) 1f else 0.45f
         add("🗑", 0.8f, true, "مسح الكل") { clearAll() }
     }
 
@@ -1582,8 +1595,35 @@ class DaftariKeyboardService : InputMethodService() {
         val repeatAction: (() -> Unit)? = null,
         val longOutput: String? = null,
         val longAction: (() -> Unit)? = null,
-        val role: String = ""
+        val role: String = "",
+        val badge: String? = null,
+        val longNum: String? = null,
+        val variants: List<String>? = null
     )
+
+    /** ٥٫٤٧: مفتاح الحرف وفي ركنه الخلفي رقم صغير (أرقام صف الحروف العلوي). */
+    private inner class BadgeTextView(ctx: Context) : TextView(ctx) {
+        var badge: String? = null
+            set(v) {
+                field = v
+                invalidate()
+            }
+        private val bp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            val b = badge ?: return
+            if (b.isEmpty()) return
+            bp.color = textColor
+            bp.alpha = 105
+            bp.textSize = 9.5f * resources.displayMetrics.scaledDensity
+            bp.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            bp.textAlign = android.graphics.Paint.Align.RIGHT
+            val x = width - px(4.5f)
+            val y = px(4f) + bp.textSize
+            canvas.drawText(b, x, y, bp)
+        }
+    }
 
     private fun makeKeyView(label: String, special: Boolean, baseSp: Float): TextView {
         val factor = when {
@@ -1592,7 +1632,7 @@ class DaftariKeyboardService : InputMethodService() {
             label.length > 3 -> 0.86f
             else -> 1f
         }
-        val tv = TextView(this)
+        val tv = BadgeTextView(this)
         tv.text = label
         tv.gravity = Gravity.CENTER
         tv.setTextColor(textColor)
@@ -1727,6 +1767,7 @@ class DaftariKeyboardService : InputMethodService() {
         }
         for (spec in specs) {
             val tv = makeKeyView(spec.label, spec.special, baseSp)
+            if (tv is BadgeTextView) tv.badge = spec.badge
             when {
                 spec.role == "back" -> attachRepeat(tv, { backspace() }, { backspace() }, swipeLeft = { deleteLastWord() })
                 spec.role == "space" -> attachSpace(tv)
@@ -1743,6 +1784,20 @@ class DaftariKeyboardService : InputMethodService() {
                     tv.setOnClickListener { spec.action?.invoke() ?: commitKey(spec.output) }
                     tv.setOnLongClickListener { spec.longAction.invoke(); true }
                 }
+                spec.variants != null || spec.longNum != null -> {
+                    tv.setOnClickListener { spec.action?.invoke() ?: commitKey(spec.output) }
+                    tv.setOnLongClickListener {
+                        val options = ArrayList<String>()
+                        spec.variants?.let { options.addAll(it) }
+                        spec.longNum?.let { n -> if (!options.contains(n)) options.add(n) }
+                        if (options.size == 1) {
+                            commitKey(options[0])
+                        } else if (options.isNotEmpty()) {
+                            showVariantsPopup(tv, options)
+                        }
+                        true
+                    }
+                }
                 else -> tv.setOnClickListener { spec.action?.invoke() ?: commitKey(spec.output) }
             }
             val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, spec.weight)
@@ -1751,6 +1806,47 @@ class DaftariKeyboardService : InputMethodService() {
             row.addView(tv, lp)
         }
         area.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, rowWeight))
+    }
+
+    /** ٥٫٤٧: قايمة صغيرة بالأشكال البديلة للحرف (أ إ آ ٱ / ؤ / ى ئ / ة) ورقمه لو عليه رقم. */
+    private fun showVariantsPopup(anchor: View, options: List<String>) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = GradientDrawable().apply {
+                cornerRadius = px(10f).toFloat()
+                setColor(specialColor)
+                setStroke(px(1f), 0x5535534A)
+            }
+            setPadding(px(3f), px(3f), px(3f), px(3f))
+        }
+        val pop = android.widget.PopupWindow(
+            row,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            true
+        ).apply {
+            isOutsideTouchable = true
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            elevation = px(8f).toFloat()
+        }
+        for (opt in options) {
+            val tv = makeKeyView(opt, false, 18f * KbPrefs.sizeScale(this))
+            tv.setPadding(px(8f), px(4f), px(8f), px(4f))
+            tv.setOnClickListener {
+                runCatching { pop.dismiss() }
+                commitKey(opt)
+            }
+            val lp = LinearLayout.LayoutParams(px(38f), px(44f))
+            lp.setMargins(px(1.5f), px(1.5f), px(1.5f), px(1.5f))
+            row.addView(tv, lp)
+        }
+        row.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val pw = row.measuredWidth
+        val offsetX = (anchor.width - pw) / 2
+        runCatching { pop.showAsDropDown(anchor, offsetX, 0) }.onFailure {
+            runCatching { pop.showAsDropDown(anchor, 0, 0) }
+        }
     }
 
     private fun numberKeys(): List<String> =
@@ -1772,21 +1868,50 @@ class DaftariKeyboardService : InputMethodService() {
             "emoji" -> renderEmoji(area, scale)
             "punct" -> renderPunct(area, scale, letterSp, specialSp)
             else -> {
+                // ٥٫٤٧: شيلنا صف الأرقام الثابت — الأرقام الصغيرة بقت في ركن الصف العلوي للحروف
+                // والضغط المطوّل على الحرف يكتب الرقم اللي جواه (١–٠ عربي / 1–0 إنجليزي وفرنسي)
                 val nums = numberKeys()
-                val dLong = if (lang == "ar") DIGIT_LONG_AR else DIGIT_LONG_EN
-                buildRow(area, nums.map { KeySpec(it, weight = 1f, longOutput = dLong[it]) }, 0.82f, letterSp)
                 val rows = if (oldLayout) letterRows3() else letterRows4()
                 val upper = shift || autoUpper()
                 displayingUpper = upper
+                val isShiftRow = lang == "ar" && shift
                 for ((idx, r) in rows.withIndex()) {
+                    val topRowWithNums = idx == 0 && !isShiftRow
                     if (idx == rows.size - 1) {
                         val specs = ArrayList<KeySpec>()
                         specs.add(KeySpec("⇧", weight = 1.2f, special = true, action = { toggleShift() }))
-                        for (c in r) specs.add(KeySpec(displayChar(c, upper), weight = 1f))
+                        for ((ci, c) in r.withIndex()) {
+                            val num = if (topRowWithNums && ci < nums.size) nums[ci] else null
+                            val variants = if (lang == "ar" && !shift) AR_VARIANTS[c] else null
+                            specs.add(
+                                KeySpec(
+                                    displayChar(c, upper),
+                                    weight = 1f,
+                                    badge = num,
+                                    longNum = num,
+                                    variants = variants
+                                )
+                            )
+                        }
                         specs.add(KeySpec("⌫", weight = 1.5f, special = true, role = "back"))
                         buildRow(area, specs, 1f, letterSp)
                     } else {
-                        buildRow(area, r.map { c -> KeySpec(displayChar(c, upper), weight = 1f) }, 1f, letterSp)
+                        buildRow(
+                            area,
+                            r.mapIndexed { ci, c ->
+                                val num = if (topRowWithNums && ci < nums.size) nums[ci] else null
+                                val variants = if (lang == "ar" && !shift) AR_VARIANTS[c] else null
+                                KeySpec(
+                                    displayChar(c, upper),
+                                    weight = 1f,
+                                    badge = num,
+                                    longNum = num,
+                                    variants = variants
+                                )
+                            },
+                            1f,
+                            letterSp
+                        )
                     }
                 }
                 // ٥٫٤٦٫١: الشريط السفلي (المسافة واللي جنبها) نصف سمكه في الوضعين
@@ -1824,17 +1949,18 @@ class DaftariKeyboardService : InputMethodService() {
 
     // ٥٫٤٦: توزيعة الحروف على ٤ صفوف — كل الـ٢٨ حرف + ة ى ء ئ ؤ لا (ذ اتضافت)
     private fun letterRows4(): List<List<String>> {
+        // ٥٫٤٧: الصف العلوي بقى ١٠ حروف في كل اللغات عشان كل رقم (١–٠ / 1–0) يبقى على حرف
         if (lang == "en") return listOf(
-            "qwertyu".map { it.toString() },
-            "iopasdf".map { it.toString() },
-            "ghjklzx".map { it.toString() },
-            "cvbnm".map { it.toString() }
+            "qwertyuiop".map { it.toString() },
+            "asdfgh".map { it.toString() },
+            "jklzxc".map { it.toString() },
+            "vbnm'".map { it.toString() }
         )
         if (lang == "fr") return listOf(
-            "azertyu".map { it.toString() },
-            "iopqsdf".map { it.toString() },
-            "ghjklmw".map { it.toString() },
-            "xcvbn'".map { it.toString() }
+            "azertyuiop".map { it.toString() },
+            "qsdfgh".map { it.toString() },
+            "jklmwx".map { it.toString() },
+            "cvbn'".map { it.toString() }
         )
         return if (shift) listOf(
             listOf("َ", "ُ", "ِ", "ً", "ٌ", "ٍ", "ّ", "ْ", "ـ"),
@@ -1842,8 +1968,8 @@ class DaftariKeyboardService : InputMethodService() {
             listOf("ا", "ت", "ن", "م", "ك", "ط", "ئ", "ء"),
             listOf("ؤ", "ر", "لا", "ى", "ة", "و", "ز", "ظ")
         ) else listOf(
-            listOf("ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ"),
-            listOf("ح", "ج", "د", "ذ", "ش", "س", "ي", "ب", "ل"),
+            listOf("ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح"),
+            listOf("ج", "د", "ذ", "ش", "س", "ي", "ب", "ل"),
             listOf("ا", "ت", "ن", "م", "ك", "ط", "ئ", "ء"),
             listOf("ؤ", "ر", "لا", "ى", "ة", "و", "ز", "ظ")
         )
@@ -1854,7 +1980,11 @@ class DaftariKeyboardService : InputMethodService() {
         return listOf(
             KeySpec(q, weight = 1.15f, special = true, action = { page = "symbols"; renderKeys() }),
             KeySpec("🌐", weight = 0.85f, special = true, action = { cycleLang() }),
-            KeySpec("😊", weight = 0.85f, special = true, action = { page = "emoji"; renderKeys() }),
+            KeySpec(
+                "😊", weight = 0.85f, special = true,
+                action = { commitKey(if (lang == "ar") "،" else ",") },
+                longAction = { page = "emoji"; renderKeys() }
+            ),
             KeySpec(" ", output = " ", weight = 2.55f, role = "space"),
             KeySpec(".", weight = 0.85f, role = "period"),
             KeySpec("◀", weight = 0.72f, special = true, action = { moveCursor(-1) }, repeatAction = { moveCursor(-1) }),
@@ -2516,6 +2646,8 @@ class DaftariKeyboardService : InputMethodService() {
 
     private fun stopVoiceInternal() {
         handler.removeCallbacks(speechRestart)
+        voiceSession++
+        runCatching { finishVoiceComposing() }
         val sr = speech
         speech = null
         speechLangTag = ""
@@ -2543,31 +2675,91 @@ class DaftariKeyboardService : InputMethodService() {
         return runCatching { JSONObject(raw).optString(field, "").trim() }.getOrDefault("")
     }
 
-    private fun updateVoicePartial(text: String) {
-        handler.post {
-            if (!voiceActive) return@post
-            val ic = currentInputConnection ?: return@post
-            val clean = text.trim()
-            if (clean.isEmpty() && voiceLastPartial.isEmpty()) return@post
-            if (voiceLastPartial.isNotEmpty()) {
-                runCatching { ic.deleteSurroundingText(voiceLastPartial.length, 0) }
+    /**
+     * ٥٫٤٧: النص المؤقت بيتحط كـ composing في الخانة (مش حذف/كتابة من الأول) —
+     * فمفيش مسح للكلام القديم ولا هزة ولا قفز للمؤشر، ولما الجملة تخلص الـ commitText
+     * بيستبدل الـ composing الجملة الحالية بس وبيسيب اللي قبلها زي ما هو.
+     */
+    private fun updateVoicePartial(text: String, session: Int = voiceSession) {
+        if (!voiceActive) return
+        val clean = normalizeVoiceSpacing(text)
+        voicePartialPending = clean
+        voicePartialSession = session
+        handler.removeCallbacks(voicePartialRunnable)
+        handler.postDelayed(voicePartialRunnable, 16L)
+    }
+
+    private fun flushVoicePartial() {
+        if (!voiceActive) return
+        val clean = voicePartialPending ?: return
+        if (voicePartialSession != voiceSession) return
+        voicePartialPending = null
+        val ic = currentInputConnection ?: return
+        runCatching {
+            if (clean.isEmpty()) {
+                if (voiceComposing.isNotEmpty()) {
+                    ic.setComposingText("", 1)
+                    voiceComposing = ""
+                    voiceLastPartial = ""
+                }
+            } else {
+                ic.setComposingText(clean, 1)
+                voiceComposing = clean
+                voiceLastPartial = clean
             }
-            if (clean.isNotEmpty()) ic.commitText(clean, 1)
-            voiceLastPartial = clean
         }
     }
 
-    private fun commitVoiceFinal(text: String) {
+    private fun normalizeVoiceSpacing(raw: String): String {
+        var t = raw.replace(Regex("[ \t\u00A0]+"), " ")
+        t = t.replace(Regex(" ?\n ?"), "\n")
+        t = t.trimStart()
+        return t
+    }
+
+    private fun tidyVoiceFinal(raw: String): String {
+        var t = raw.replace(Regex("\s+"), " ").trim()
+        if (t.isEmpty()) return ""
+        // مسافات زيادة قبل علامات الترقيم
+        t = t.replace(Regex("\s+([,.!?،؛:;])"), "$1")
+        return t
+    }
+
+    private fun charBeforeCursor(ic: android.view.inputmethod.InputConnection): Char? {
+        return runCatching {
+            val et = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return null
+            val t = et.text?.toString() ?: return null
+            val sel = et.selectionEnd.coerceIn(0, t.length)
+            if (sel <= 0) null else t[sel - 1]
+        }.getOrNull()
+    }
+
+    private fun commitVoiceFinal(text: String, session: Int = voiceSession) {
+        val clean = tidyVoiceFinal(text)
         handler.post {
             val ic = currentInputConnection
-            val clean = text.trim()
             if (ic != null) {
-                if (voiceLastPartial.isNotEmpty()) {
-                    runCatching { ic.deleteSurroundingText(voiceLastPartial.length, 0) }
+                if (clean.isNotEmpty()) {
+                    var out = clean
+                    // مسافة فاصلة بين الجمل لو اللي قبلها مش مسافة
+                    if (voiceComposing.isEmpty()) {
+                        val before = charBeforeCursor(ic)
+                        if (before != null && !before.isWhitespace()) out = " " + out
+                        if (lang != "ar" && KbPrefs.autoCap(this) &&
+                            (before == null || before == '\n' || before == '.' || before == '!' || before == '?')
+                        ) {
+                            out = out.replaceFirstChar { ch -> if (ch.isLowerCase()) ch.titlecase() else ch.toString() }
+                        }
+                    }
+                    // commitText يستبدل الـ composing الحالي (الجملة الحالية) ويسيب اللي قبلها
+                    runCatching { ic.commitText(out + " ", 1) }
+                } else if (voiceComposing.isNotEmpty()) {
+                    runCatching { ic.finishComposingText() }
                 }
-                if (clean.isNotEmpty()) ic.commitText("$clean ", 1)
             }
+            voiceComposing = ""
             voiceLastPartial = ""
+            voicePartialPending = null
             if (clean.isNotEmpty()) {
                 learnFromField()
                 scheduleRefreshSuggestions(80)
@@ -2575,10 +2767,25 @@ class DaftariKeyboardService : InputMethodService() {
         }
     }
 
+    private fun finishVoiceComposing() {
+        handler.removeCallbacks(voicePartialRunnable)
+        voicePartialPending = null
+        val composing = voiceComposing
+        if (composing.isNotEmpty()) {
+            val ic = currentInputConnection
+            runCatching { ic?.finishComposingText() }
+        }
+        voiceComposing = ""
+        voiceLastPartial = ""
+    }
+
     private fun startVosk(code: String) {
         stopVoiceInternal()
         voiceStop = false
         voiceLastPartial = ""
+        voiceComposing = ""
+        voiceSession++
+        val mySession = voiceSession
         voiceActive = true
         updateVoiceButton()
         val app = applicationContext
@@ -2617,15 +2824,15 @@ class DaftariKeyboardService : InputMethodService() {
                             val raw = if (ended) recognizer.result else recognizer.partialResult
                             val text = parseVoskField(raw, if (ended) "text" else "partial")
                             if (ended) {
-                                if (text.isNotEmpty()) commitVoiceFinal(text)
-                                else if (voiceLastPartial.isNotEmpty()) updateVoicePartial("")
+                                if (text.isNotEmpty()) commitVoiceFinal(text, mySession)
+                                else if (voiceComposing.isNotEmpty()) updateVoicePartial("", mySession)
                             } else if (text.isNotEmpty()) {
-                                updateVoicePartial(text)
+                                updateVoicePartial(text, mySession)
                             }
                         }
                     }
                     val fin = recognizer.finalResult
-                    commitVoiceFinal(parseVoskField(fin, "text"))
+                    commitVoiceFinal(parseVoskField(fin, "text"), mySession)
                 }
             } catch (e: Throwable) {
                 handler.post { ToastCompat.show(app, "الكتابة بالصوت وقفت — جرّب تاني", true) }
@@ -2695,6 +2902,8 @@ class DaftariKeyboardService : InputMethodService() {
         speech = sr
         speechFailures = 0
         voiceLastPartial = ""
+        voiceComposing = ""
+        voiceSession++
         voiceActive = true
         sr.setRecognitionListener(speechListener(sr))
         updateVoiceButton()
@@ -2704,13 +2913,17 @@ class DaftariKeyboardService : InputMethodService() {
     private fun startListeningOn() {
         val sr = speech ?: return
         if (!voiceActive) return
+        voiceSession++
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, speechLangTag)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, speechLangTag)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, speechPreferOffline)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+            // ٥٫٤٧: تنقيح النتائج لما الخدمة تدعمه (ترقيم ومسافات أحسن) — بيتجاهل لو مش مدعوم
+            runCatching { putExtra("android.speech.extra.ENABLE_FORMATTING", "android.speech.formatting.ENHANCED") }
             // ٥٫٤٦٫١: الوضع المستمر — مهلة السكوت من الإعدادات (٥/١٠/١٥ ثانية) قبل تثبيت الجملة
             val cont = KbPrefs.continuous(this@DaftariKeyboardService)
             val silenceMs = if (cont) KbPrefs.silenceSec(this@DaftariKeyboardService) * 1000L else 1500L
@@ -2848,7 +3061,7 @@ class DaftariKeyboardService : InputMethodService() {
             override fun onResults(results: Bundle?) {
                 val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val best = list?.firstOrNull().orEmpty()
-                commitVoiceFinal(best)
+                commitVoiceFinal(best, voiceSession)
                 handler.post {
                     if (speech !== sr || !voiceActive) return@post
                     speechFailures = 0
@@ -2865,7 +3078,7 @@ class DaftariKeyboardService : InputMethodService() {
                 if (speech !== sr || !voiceActive) return
                 val list = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val best = list?.firstOrNull().orEmpty()
-                if (best.isNotEmpty()) updateVoicePartial(best)
+                if (best.isNotEmpty()) updateVoicePartial(best, voiceSession)
             }
 
             override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -2876,7 +3089,22 @@ class DaftariKeyboardService : InputMethodService() {
             listOf("~", "`", "|", "•", "√", "π", "÷", "×", "¶", "Δ"),
             listOf("£", "€", "$", "¥", "^", "°", "=", "{", "}", "\\"),
             listOf("%", "©", "№", "[", "]", "<", ">", "§", "∞", "*"),
-            listOf("(", ")", "_", "-", "+", ":", ";", "\"", "'", "!")
+            listOf("،", ",", "(", ")", "_", "-", "+", ":", ";", "\"", "'", "!")
+        )
+
+        /** ٥٫٤٧: أشكال الحروف البديلة على الضغط المطوّل. */
+        private val AR_VARIANTS: Map<String, List<String>> = mapOf(
+            "ا" to listOf("أ", "إ", "آ", "ٱ"),
+            "أ" to listOf("ا", "إ", "آ", "ٱ"),
+            "إ" to listOf("ا", "أ", "آ", "ٱ"),
+            "آ" to listOf("ا", "أ", "إ", "ٱ"),
+            "و" to listOf("ؤ"),
+            "ؤ" to listOf("و"),
+            "ي" to listOf("ى", "ئ"),
+            "ى" to listOf("ي", "ئ"),
+            "ئ" to listOf("ي", "ى"),
+            "ه" to listOf("ة"),
+            "ة" to listOf("ه")
         )
 
         private val DIGIT_LONG_AR: Map<String, String> = mapOf(

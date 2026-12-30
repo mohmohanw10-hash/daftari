@@ -423,6 +423,7 @@ private fun QContactFormCard(
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = name,
+                    textStyle = dirTextStyle(name),
                     onValueChange = { name = it.take(60) },
                     label = { Text("الاسم") },
                     singleLine = true,
@@ -433,6 +434,7 @@ private fun QContactFormCard(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         OutlinedTextField(
                             value = n.phone,
+                            textStyle = dirTextStyle(n.phone),
                             onValueChange = { v ->
                                 nums = nums.mapIndexed { k, it -> if (k == i) it.copy(phone = v.take(20)) else it }
                             },
@@ -465,6 +467,7 @@ private fun QContactFormCard(
                 Spacer(Modifier.height(4.dp))
                 OutlinedTextField(
                     value = note,
+                    textStyle = dirTextStyle(note),
                     onValueChange = { note = it.take(120) },
                     label = { Text("ملاحظة (اختياري)") },
                     singleLine = true,
@@ -746,6 +749,7 @@ private fun QPickSlotScreen(widgetId: Int, slot: Int, onDone: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedTextField(
                 value = addName,
+                textStyle = dirTextStyle(addName),
                 onValueChange = { addName = it.take(60) },
                 label = { Text("اسم جديد") },
                 singleLine = true,
@@ -753,6 +757,7 @@ private fun QPickSlotScreen(widgetId: Int, slot: Int, onDone: () -> Unit) {
             )
             OutlinedTextField(
                 value = addPhone,
+                textStyle = dirTextStyle(addPhone),
                 onValueChange = { addPhone = it.take(20) },
                 label = { Text("الرقم") },
                 singleLine = true,
@@ -780,6 +785,7 @@ private fun QPickSlotScreen(widgetId: Int, slot: Int, onDone: () -> Unit) {
         Spacer(Modifier.height(6.dp))
         OutlinedTextField(
             value = query,
+            textStyle = dirTextStyle(query),
             onValueChange = { query = it },
             label = { Text("ابحث بالاسم أو الرقم") },
             singleLine = true,
@@ -917,6 +923,7 @@ private fun QWhatsAppCard(
                 Spacer(Modifier.height(4.dp))
                 OutlinedTextField(
                     value = phone,
+                    textStyle = dirTextStyle(phone),
                     onValueChange = { phone = it.take(20) },
                     label = { Text("الرقم") },
                     singleLine = true,

@@ -1554,6 +1554,7 @@ fun PdfReaderPane(
             item {
                 OutlinedTextField(
                     value = searchQuery,
+                    textStyle = dirTextStyle(searchQuery),
                     onValueChange = { searchQuery = it },
                     label = { Text("اكتب كلمة للبحث") },
                     singleLine = true,
@@ -1680,6 +1681,7 @@ fun PdfReaderPane(
                 Column {
                     OutlinedTextField(
                         value = goToText,
+                        textStyle = dirTextStyle(goToText),
                         onValueChange = { goToText = it },
                         label = { Text("رقم الصفحة (١ إلى $pageCount)") },
                         singleLine = true,

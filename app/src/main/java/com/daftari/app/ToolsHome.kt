@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -46,12 +47,39 @@ data class ToolEntry(val key: String, val label: String, val emoji: String, val 
 fun ToolsHomeTab(initialSub: String, linkTick: Int = 0) {
 
     val context = LocalContext.current
+    val hostActivity = context as? android.app.Activity
     var open by remember { mutableStateOf(if (initialSub.isBlank()) "" else initialSub) }
     var pins by remember { mutableStateOf(ExtraPrefs.pinnedTools(context)) }
     var q by remember { mutableStateOf("") }
     var searchSeed by remember { mutableStateOf("") }
     var linksSeed by remember { mutableStateOf<String?>(null) }
     var linksNonce by remember { mutableIntStateOf(0) }
+
+    // ٥٫٤٧: إغلاق «حافظة النصوص» — لو اتفتحت من فقاعة الحافظة نفسها نخرج للتطبيق اللي كان عليها بضغطة واحدة
+    fun closeCurrent(): Boolean {
+        if (open == "clipboard" && ClipBubbleNav.fromBubble) {
+            ClipBubbleNav.fromBubble = false
+            hostActivity?.finish()
+            return true
+        }
+        return false
+    }
+
+    // ٥٫٤٧: الفقاعة تعرف إن الشاشة دي مفتوحة قدامها عشان الضغطة التانية تقفلها (تبديل)
+    DisposableEffect(open) {
+        if (open == "clipboard") {
+            ClipBubbleService.onScreen = true
+            ClipBubbleService.closeAction = {
+                if (!closeCurrent()) open = ""
+            }
+        }
+        onDispose {
+            if (open == "clipboard") {
+                ClipBubbleService.onScreen = false
+                ClipBubbleService.closeAction = null
+            }
+        }
+    }
 
     // ٥٫٢٠: لو التطبيق فتح على أداة معيّنة من برّه (فقاعة/بحث/ويدجت) والتبويب مفتوح على الأدوات، نفتحها
     LaunchedEffect(initialSub, linkTick) {
@@ -175,6 +203,7 @@ fun ToolsHomeTab(initialSub: String, linkTick: Int = 0) {
             item {
                 OutlinedTextField(
                     value = q,
+                    textStyle = dirTextStyle(q),
                     onValueChange = { q = it },
                     label = { Text("دوّر على أداة") },
                     singleLine = true,
@@ -243,7 +272,7 @@ fun ToolsHomeTab(initialSub: String, linkTick: Int = 0) {
         return
     }
 
-    BackHandler(enabled = open.isNotBlank()) { open = "" }
+    BackHandler(enabled = open.isNotBlank()) { if (!closeCurrent()) open = "" }
 
     // الحاسبة (5.12): مفيش شريط علوي للتطبيق جوّها — الرجوع من ☰ جوّه الشاشة
     val bareCalc = open == "calc"
@@ -255,7 +284,7 @@ fun ToolsHomeTab(initialSub: String, linkTick: Int = 0) {
                     .padding(horizontal = 8.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = { open = "" }) { Text("◀ كل الأدوات") }
+                TextButton(onClick = { if (!closeCurrent()) open = "" }) { Text("◀ كل الأدوات") }
                 Text(
                     titleOf(open),
                     style = MaterialTheme.typography.titleSmall,
@@ -286,7 +315,7 @@ fun ToolsHomeTab(initialSub: String, linkTick: Int = 0) {
                 "quickcontacts" -> key(linkTick) { QuickContactsPane(onClose = { open = "" }) }
                 "calcnote" -> Cn535Pane(onClose = { open = "" })
                 "imagespdf" -> ImagesToPdfScreen(onClose = { open = "" })
-                "clipboard" -> ClipboardPane(onClose = { open = "" })
+                "clipboard" -> ClipboardPane(onClose = { if (!closeCurrent()) open = "" })
                 "pricelist" -> PriceListPane(onClose = { open = "" })
                 "pomodoro" -> PomodoroPane()
                 "convert" -> ConverterPane()

@@ -60,6 +60,7 @@ fun QuickCaptureDialog(
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = text,
+                    textStyle = dirTextStyle(text),
                     onValueChange = { text = it },
                     label = { Text("النص") },
                     minLines = 3,

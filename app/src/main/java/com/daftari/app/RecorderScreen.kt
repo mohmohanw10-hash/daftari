@@ -634,6 +634,7 @@ fun RecorderTab(settings: Settings, signals: UiSignals) {
             if (showSearch) {
                 OutlinedTextField(
                     value = query,
+                    textStyle = dirTextStyle(query),
                     onValueChange = { query = it },
                     label = { Text("ابحث في الأسماء والملاحظات والنصوص") },
                     singleLine = true,
@@ -1246,6 +1247,7 @@ fun RecorderTab(settings: Settings, signals: UiSignals) {
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = newFolder,
+                        textStyle = dirTextStyle(newFolder),
                         onValueChange = { newFolder = it.take(40) },
                         label = { Text("فولدر جديد") },
                         singleLine = true,
@@ -1321,6 +1323,7 @@ fun RecorderTab(settings: Settings, signals: UiSignals) {
             text = {
                 OutlinedTextField(
                     value = text,
+                    textStyle = dirTextStyle(text),
                     onValueChange = { text = it },
                     singleLine = true,
                     label = { Text("الاسم") }
@@ -1348,6 +1351,7 @@ fun RecorderTab(settings: Settings, signals: UiSignals) {
             text = {
                 OutlinedTextField(
                     value = text,
+                    textStyle = dirTextStyle(text),
                     onValueChange = { text = it },
                     label = { Text("اكتب ملاحظاتك") },
                     minLines = 3
@@ -1382,6 +1386,7 @@ fun RecorderTab(settings: Settings, signals: UiSignals) {
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = text,
+                        textStyle = dirTextStyle(text),
                         onValueChange = { text = it },
                         label = { Text("النص") },
                         minLines = 5,
@@ -1856,6 +1861,7 @@ fun RecorderTab(settings: Settings, signals: UiSignals) {
                     }
                     OutlinedTextField(
                         value = label,
+                        textStyle = dirTextStyle(label),
                         onValueChange = { label = it },
                         singleLine = true,
                         label = { Text("اسم للإشارة (اختياري)") },
@@ -1994,6 +2000,7 @@ fun RecorderTab(settings: Settings, signals: UiSignals) {
             text = {
                 OutlinedTextField(
                     value = newFolderName,
+                    textStyle = dirTextStyle(newFolderName),
                     onValueChange = { newFolderName = it },
                     singleLine = true,
                     label = { Text("اسم الفولدر") },

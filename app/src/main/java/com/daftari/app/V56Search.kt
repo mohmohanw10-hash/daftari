@@ -564,6 +564,7 @@ fun V56SearchPane(initialQuery: String = "", onClose: () -> Unit) {
         ) {
             OutlinedTextField(
                 value = query,
+                textStyle = dirTextStyle(query),
                 onValueChange = { query = it },
                 label = { Text("اكتب كلمة: ملاحظة، تفريغ، اسم ملف، بند تسوق، صنف أو سعر") },
                 singleLine = true,
