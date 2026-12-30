@@ -1620,7 +1620,7 @@ class DaftariKeyboardService : InputMethodService() {
             bp.typeface = android.graphics.Typeface.DEFAULT_BOLD
             bp.textAlign = android.graphics.Paint.Align.RIGHT
             val x = width - px(4.5f)
-            val y = px(4f) + bp.textSize
+            val y = px(4f).toFloat() + bp.textSize
             canvas.drawText(b, x, y, bp)
         }
     }
@@ -2718,10 +2718,10 @@ class DaftariKeyboardService : InputMethodService() {
     }
 
     private fun tidyVoiceFinal(raw: String): String {
-        var t = raw.replace(Regex("\s+"), " ").trim()
+        var t = raw.replace(Regex("\\s+"), " ").trim()
         if (t.isEmpty()) return ""
         // مسافات زيادة قبل علامات الترقيم
-        t = t.replace(Regex("\s+([,.!?،؛:;])"), "$1")
+        t = t.replace(Regex("\\s+([,.!?،؛:;])"), "$1")
         return t
     }
 

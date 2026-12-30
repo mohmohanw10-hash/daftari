@@ -30,10 +30,10 @@ object TextDir {
         return null
     }
 
-    fun textDirOfOrNull(s: String): TextDirection? = when (dirOfOrNull(s)) {
+    fun textDirOf(s: String): TextDirection = when (dirOfOrNull(s)) {
         LayoutDirection.Rtl -> TextDirection.Rtl
         LayoutDirection.Ltr -> TextDirection.Ltr
-        else -> null
+        else -> TextDirection.Content
     }
 
     fun isRtl(s: String): Boolean = dirOfOrNull(s) != LayoutDirection.Ltr
@@ -42,7 +42,7 @@ object TextDir {
 /** ستايل حقل الكتابة باتجاه حسب محتواه (يرجع للاتجاه الافتراضي لو مفيش حروف). */
 @Composable
 fun dirTextStyle(s: String): TextStyle =
-    LocalTextStyle.current.copy(textDirection = TextDir.textDirOfOrNull(s))
+    LocalTextStyle.current.copy(textDirection = TextDir.textDirOf(s))
 
 /** يلفّ أي محتوى باتجاه نص معيّن (للعرض: بطاقات، عناوين…). */
 @Composable

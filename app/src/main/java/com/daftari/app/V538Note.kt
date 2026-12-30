@@ -1029,7 +1029,7 @@ fun V538NoteHost(
                     singleLine = true,
                     textStyle = TextStyle(
                         color = fg, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                        textDirection = TextDir.textDirOfOrNull(state.doc.title)
+                        textDirection = TextDir.textDirOf(state.doc.title)
                     ),
                     cursorBrush = SolidColor(accent),
                     modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
@@ -1293,7 +1293,7 @@ fun V538NoteHost(
                             lineHeight = lineSp,
                             fontFamily = FontFamily.SansSerif,
                             textAlign = align,
-                            textDirection = TextDir.textDirOfOrNull(tf.text)
+                            textDirection = TextDir.textDirOf(tf.text)
                         ),
                         visualTransformation = V538Visual(rich, baseSp, matches),
                         cursorBrush = SolidColor(accent),
