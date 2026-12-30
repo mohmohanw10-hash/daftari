@@ -1,12 +1,7 @@
-name: Build Daftari 5.46.1 APK
+name: Build Daftari 5.47 APK
 
 on:
   workflow_dispatch:
-    inputs:
-      source_tag:
-        description: 'Release tag holding the bootstrap source zip'
-        required: false
-        default: 'src-5.40'
 
 permissions:
   contents: write
@@ -20,129 +15,98 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Fetch source from bootstrap release (only when app/ is absent)
-        if: ${{ hashFiles('app/build.gradle.kts') == '' }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SRC_TAG: ${{ github.event.inputs.source_tag || 'src-5.40' }}
+      - name: Apply 5.47 patch (clipboard compact + bubble toggle + keyboard + voice + text direction)
         run: |
           set -e
-          rm -rf /tmp/src && mkdir -p /tmp/src
-          gh release download "$SRC_TAG" -R "${{ github.repository }}" -p 'daftari-5.40-src.zip' -D /tmp/src
-          unzip -q -o /tmp/src/daftari-5.40-src.zip -d .
-          rm -rf keystore
-          ls -la app/build.gradle.kts
-
-      - name: Apply 5.46.1 bumps (manifest + settings card + guide version)
-        if: ${{ hashFiles('app/build.gradle.kts') != '' }}
-        run: |
-          set -e
+          cat v547-p1.b64 v547-p2.b64 v547-p3.b64 v547-p4.b64 | base64 -d | gunzip > /tmp/v547.patch
           python3 - <<'PY'
-          import io
+          import io, re, os
 
-          def rd(p):
-              return io.open(p, encoding='utf-8').read()
-
-          def wr(p, s):
-              io.open(p, 'w', encoding='utf-8').write(s)
-
-          p = 'app/src/main/AndroidManifest.xml'
-          s = rd(p)
-          if 'android.speech.RecognitionService' not in s:
-              old = '        <intent>\n            <action android:name="android.intent.action.TTS_SERVICE" />\n        </intent>\n    </queries>'
-              assert old in s, 'queries anchor missing'
-              s = s.replace(old, '        <intent>\n            <action android:name="android.intent.action.TTS_SERVICE" />\n        </intent>\n        <intent>\n            <action android:name="android.speech.RecognitionService" />\n        </intent>\n    </queries>', 1)
-          if 'KbVoicePermActivity' not in s:
-              oldp = '        <provider\n            android:name="androidx.core.content.FileProvider"'
-              assert oldp in s, 'provider anchor missing'
-              s = s.replace(oldp, '        <activity\n            android:name=".KbVoicePermActivity"\n            android:excludeFromRecents="true"\n            android:exported="false"\n            android:launchMode="singleTop"\n            android:theme="@android:style/Theme.Translucent.NoTitleBar" />\n\n        <provider\n            android:name="androidx.core.content.FileProvider"', 1)
-          wr(p, s)
-
-          p = 'app/src/main/java/com/daftari/app/SettingsScreen.kt'
-          s = rd(p)
-          s = s.replace('"\u062f\u0641\u062a\u0631\u064a \u0665\u066b\u0664\u0666 \u2014 \u0645\u062d\u0631\u0631', '"\u062f\u0641\u062a\u0631\u064a \u0665\u066b\u0664\u0666\u066b\u0661 \u2014 \u0645\u062d\u0631\u0631')
-          anchor = '\u0627\u0644\u0627\u0642\u062a\u0631\u0627\u062d\u0627\u062a \u0648\u0627\u0644\u062a\u0639\u0644\u0651\u0645 \u0628\u064a\u0634\u062a\u063a\u0644\u0648\u0627 \u0641\u064a \u0627\u0644\u062e\u0644\u0641\u064a\u0629 \u0645\u0646 \u063a\u064a\u0631 \u062a\u0639\u0644\u064a\u0642.",'
-          if '\u0665\u066b\u0664\u0666\u066b\u0661: \u0627\u0644\u0643\u062a\u0627\u0628\u0629 \u0628\u0627\u0644\u0635\u0648\u062a \u0628\u0642\u062a \u0645\u0633\u062a\u0645\u0631\u0629' not in s:
-              assert anchor in s, 'settings anchor missing'
-              s = s.replace(anchor, '\u0627\u0644\u0627\u0642\u062a\u0631\u0627\u062d\u0627\u062a \u0648\u0627\u0644\u062a\u0639\u0644\u0651\u0645 \u0628\u064a\u0634\u062a\u063a\u0644\u0648\u0627 \u0641\u064a \u0627\u0644\u062e\u0644\u0641\u064a\u0629 \u0645\u0646 \u063a\u064a\u0631 \u062a\u0639\u0644\u064a\u0642.",\n                    "\u2022 \u0665\u066b\u0664\u0666\u066b\u0661: \u0627\u0644\u0643\u062a\u0627\u0628\u0629 \u0628\u0627\u0644\u0635\u0648\u062a \u0628\u0642\u062a \u0645\u0633\u062a\u0645\u0631\u0629 (\u0627\u0644\u0645\u0627\u064a\u0643 \u064a\u0641\u0636\u0644 \u0634\u063a\u0627\u0644 \u0644\u062d\u062f \u0645\u0627 \u062a\u062f\u0648\u0633 \u23f9\u060c \u0648\u0625\u0639\u0627\u062f\u0629 \u0633\u0645\u0627\u0639 \u062a\u0644\u0642\u0627\u0626\u064a\u060c \u0648\u0645\u0647\u0644\u0629 \u0633\u0643\u0648\u062a \u0661\u0660 \u062b\u0648\u0627\u0646\u064a \u062a\u062a\u0638\u0628\u0637 \u0665/\u0661\u0660/\u0661\u0665 \u0645\u0646 \u0625\u0639\u062f\u0627\u062f\u0627\u062a \u0627\u0644\u0643\u064a\u0628\u0648\u0631\u062f\u060c \u0648\u0625\u0630\u0646 \u0627\u0644\u0645\u0627\u064a\u0643 \u0645\u0646 \u062c\u0648\u0647 \u0627\u0644\u0643\u064a\u0628\u0648\u0631\u062f). \u0648\u0627\u0644\u0634\u0631\u064a\u0637 \u0627\u0644\u0633\u0641\u0644\u064a \u0628\u0642\u0649 \u0646\u0635\u0641 \u0633\u0645\u0643\u0647 \u0648\u0634\u0631\u064a\u0637 \u0627\u0644\u0623\u062f\u0648\u0627\u062a \u0643\u0628\u0631 \u0634\u0648\u064a\u0629. \u0648\u062a\u0648\u0642\u0651\u0639 \u0627\u0644\u0643\u0644\u0645\u0629 \u0627\u0644\u062a\u0627\u0644\u064a\u0629 \u0627\u062a\u062d\u0633\u0651\u0646 \u0641\u064a \u0627\u0644\u0639\u0631\u0628\u064a \u0648\u0627\u0644\u0625\u0646\u062c\u0644\u064a\u0632\u064a \u0648\u0627\u0644\u0641\u0631\u0646\u0633\u064a (\u0642\u0627\u0645\u0648\u0633 \u0623\u0643\u0628\u0631 + \u0633\u064a\u0627\u0642 \u0622\u062e\u0631 \u0643\u0644\u0645\u062a\u064a\u0646 + \u062a\u0646\u0639\u064a\u0645 \u0627\u062d\u062a\u0645\u0627\u0644\u0627\u062a).",', 1)
-          wr(p, s)
-
-          p = 'app/src/main/java/com/daftari/app/Guide.kt'
-          s = rd(p)
-          s = s.replace('"\u0627\u0644\u0625\u0635\u062f\u0627\u0631 \u0665\u066b\u0664\u0666 \u2022 "', '"\u0627\u0644\u0625\u0635\u062f\u0627\u0631 \u0665\u066b\u0664\u0666\u066b\u0661 \u2022 "')
-          wr(p, s)
-          print('5.46.1 bumps applied')
-          PY
-
-      - name: Apply 5.46.1 keyboard fix (voice + continuous dictation + layout + predictions)
-        if: ${{ hashFiles('v5461-kb.b64') != '' }}
-        run: |
-          set -e
-          gunzip -c v5461-kb.b64 > /tmp/kb.diff
-          python3 - <<'PY'
-          import io, re
-
-          def apply(diff_text, path):
+          def apply_text(diff_lines, path):
+              if not os.path.exists(path):
+                  out = []
+                  for hl in diff_lines:
+                      if hl.startswith('@@'):
+                          continue
+                      if hl.startswith('+'):
+                          out.append(hl[1:] + '\n')
+                  os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+                  io.open(path, 'w', encoding='utf-8').write(''.join(out))
+                  return
               src = io.open(path, encoding='utf-8').read().splitlines(True)
-              lines = diff_text.splitlines()
               out = []
               idx = 0
               i = 0
               hunks = []
-              while i < len(lines):
-                  m = re.match(r'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', lines[i])
+              while i < len(diff_lines):
+                  m = re.match(r'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', diff_lines[i])
                   if not m:
                       i += 1
                       continue
                   old_start = int(m.group(1))
                   i += 1
                   hunk = []
-                  while i < len(lines) and not lines[i].startswith('@@ ') and not lines[i].startswith('--- '):
-                      if lines[i].startswith('\\'):
+                  while i < len(diff_lines) and not diff_lines[i].startswith('@@ '):
+                      if diff_lines[i].startswith('\\'):
                           i += 1
                           continue
-                      hunk.append(lines[i])
+                      hunk.append(diff_lines[i])
                       i += 1
                   hunks.append((old_start, hunk))
               for old_start, hunk in hunks:
                   target = old_start - 1
                   while idx < target and idx < len(src):
-                      out.append(src[idx])
-                      idx += 1
+                      out.append(src[idx]); idx += 1
                   for hl in hunk:
                       tag = hl[:1]
+                      text = hl[1:]
                       if tag == ' ':
-                          if idx >= len(src) or src[idx].rstrip('\n') != hl[1:]:
-                              raise SystemExit('context mismatch at line %d' % (idx + 1))
-                          out.append(src[idx])
-                          idx += 1
+                          if idx >= len(src) or src[idx].rstrip('\n') != text:
+                              raise SystemExit('context mismatch in %s at line %d' % (path, idx + 1))
+                          out.append(src[idx]); idx += 1
                       elif tag == '-':
-                          if idx >= len(src) or src[idx].rstrip('\n') != hl[1:]:
-                              raise SystemExit('remove mismatch at line %d' % (idx + 1))
+                          if idx >= len(src) or src[idx].rstrip('\n') != text:
+                              raise SystemExit('remove mismatch in %s at line %d' % (path, idx + 1))
                           idx += 1
                       elif tag == '+':
-                          out.append(hl[1:] + '\n')
+                          out.append(text + '\n')
               while idx < len(src):
-                  out.append(src[idx])
-                  idx += 1
-              return ''.join(out)
+                  out.append(src[idx]); idx += 1
+              io.open(path, 'w', encoding='utf-8').write(''.join(out))
 
-          p = 'app/src/main/java/com/daftari/app/V545Keyboard.kt'
-          new = apply(io.open('/tmp/kb.diff', encoding='utf-8').read(), p)
-          io.open(p, 'w', encoding='utf-8').write(new)
-          print('keyboard diff applied')
+          patch = io.open('/tmp/v547.patch', encoding='utf-8').read()
+          lines = patch.splitlines()
+          i = 0
+          n = 0
+          while i < len(lines):
+              if lines[i].startswith('--- ') and i + 1 < len(lines) and lines[i + 1].startswith('+++ '):
+                  plus = lines[i + 1][4:].strip().split('\t')[0]
+                  path = plus[2:] if plus.startswith('b/') else plus
+                  i += 2
+                  d = []
+                  while i < len(lines) and not (lines[i].startswith('--- ') and i + 1 < len(lines) and lines[i + 1].startswith('+++ ')):
+                      d.append(lines[i]); i += 1
+                  apply_text(d, path)
+                  n += 1
+              else:
+                  i += 1
+          print('patched files:', n)
           PY
-          rm -f v5461-kb.b64
+          grep -q 'versionName = "5.47"' app/build.gradle.kts
+          grep -q 'versionCode = 63' app/build.gradle.kts
+          test -f app/src/main/java/com/daftari/app/TextDir.kt
+          test -f app/src/main/java/com/daftari/app/V547Guide.kt
+          rm -f v547-p1.b64 v547-p2.b64 v547-p3.b64 v547-p4.b64
 
       - name: Save source into the repository
-        if: ${{ github.event_name == 'workflow_dispatch' && hashFiles('app/build.gradle.kts') != '' }}
+        if: ${{ github.event_name == 'workflow_dispatch' }}
         continue-on-error: true
         run: |
           set -e
           rm -rf keystore
           git add -A
           if git diff --cached --quiet; then echo "source already committed"; exit 0; fi
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.46.1) [skip ci]"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.47) [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME:-main}"
 
       - name: Set up JDK 17
@@ -187,6 +151,8 @@ jobs:
           echo "--- sha256 ---" >> build-info.txt
           sha256sum "$APK" >> build-info.txt
           cat build-info.txt
+          grep -q "versionName='5.47'" build-info.txt
+          grep -q "versionCode='63'" build-info.txt
 
       - name: Verify the keyboard IME service is in the APK
         run: |
@@ -220,20 +186,20 @@ jobs:
           echo "clean: PDFBox resources are packaged"
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/daftari-5.46.1-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/daftari-5.47-debug.apk
 
-      - name: Ensure release v5.46.1-app
+      - name: Ensure release v5.47-app
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view v5.46.1-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.46.1-app -R "${{ github.repository }}" --title "Daftari 5.46.1" --notes "Daftari 5.46.1 (versionCode 62): continuous voice typing + mic permission + slimmer bottom row + better next-word predictions"
+          gh release view v5.47-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.47-app -R "${{ github.repository }}" --title "Daftari 5.47" --notes "Daftari 5.47 (versionCode 63): compact clipboard + bubble toggle + no false selection captures + bigger edit dialog + text direction follows language + keyboard numbers in top row + letter variants popup + comma emoji button + clip strip toggle + voice typing appends instead of replacing"
 
-      - name: Upload APK to release v5.46.1-app
+      - name: Upload APK to release v5.47-app
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          ls -la app/build/outputs/apk/debug/daftari-5.46.1-debug.apk
-          sha256sum app/build/outputs/apk/debug/daftari-5.46.1-debug.apk
-          gh release upload v5.46.1-app app/build/outputs/apk/debug/daftari-5.46.1-debug.apk -R "${{ github.repository }}" --clobber
-          gh release upload v5.46.1-app build-info.txt -R "${{ github.repository }}" --clobber
+          ls -la app/build/outputs/apk/debug/daftari-5.47-debug.apk
+          sha256sum app/build/outputs/apk/debug/daftari-5.47-debug.apk
+          gh release upload v5.47-app app/build/outputs/apk/debug/daftari-5.47-debug.apk -R "${{ github.repository }}" --clobber
+          gh release upload v5.47-app build-info.txt -R "${{ github.repository }}" --clobber
