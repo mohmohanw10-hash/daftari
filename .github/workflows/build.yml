@@ -1,4 +1,4 @@
-name: Build Daftari 5.48 APK
+name: Build Daftari 5.49 APK
 
 on:
   workflow_dispatch:
@@ -15,13 +15,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Apply 5.48 patch
+      - name: Apply 5.49 patch (keyboard popups/numbers/sound/symbols/undo/resize + compact notes + sketch fullscreen + voice offline + widget 6x2 + shortcuts)
         run: |
           set -e
-          cat v548-p1.b64 v548-p2.b64 v548-p3.b64 v548-p4.b64 v548-p5.b64 | base64 -d | gunzip > /tmp/v548.patch
-          echo "4084615097466affc367cf312cef521c2bcf70e2cb57e828bb26c129c178218f  /tmp/v548.patch" | sha256sum -c -
+          cat v549-p1.b64 v549-p2.b64 v549-p3.b64 v549-p4.b64 v549-p5.b64 v549-p6.b64 v549-p7.b64 | gunzip > /tmp/v549.patch
+          echo "ac08ec9d59f7ad9e5f8dd2d3d57d7001b1f810b1c7b0af50a1cc3c209efb09e0  /tmp/v549.patch" | sha256sum -c -
           python3 - <<'PY'
           import io, re, os
+
           def apply_text(diff_lines, path):
               if not os.path.exists(path):
                   out = []
@@ -39,7 +40,7 @@ jobs:
               i = 0
               hunks = []
               while i < len(diff_lines):
-                  m = re.match(r'@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', diff_lines[i])
+                  m = re.match(r'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', diff_lines[i])
                   if not m:
                       i += 1
                       continue
@@ -73,7 +74,8 @@ jobs:
               while idx < len(src):
                   out.append(src[idx]); idx += 1
               io.open(path, 'w', encoding='utf-8').write(''.join(out))
-          patch = io.open('/tmp/v548.patch', encoding='utf-8').read()
+
+          patch = io.open('/tmp/v549.patch', encoding='utf-8').read()
           lines = patch.splitlines()
           i = 0
           n = 0
@@ -91,13 +93,15 @@ jobs:
                   i += 1
           print('patched files:', n)
           PY
-          grep -q 'versionName = "5.48"' app/build.gradle.kts
-          grep -q 'versionCode = 64' app/build.gradle.kts
-          test -f app/src/main/java/com/daftari/app/V548Guide.kt
-          grep -q 'vosk-model-ar-mgb2-0.4' app/src/main/java/com/daftari/app/V545Keyboard.kt
-          grep -q 'vosk-model-en-us-0.22-lgraph' app/src/main/java/com/daftari/app/V545Keyboard.kt
-          grep -q 'v548GuideCards' app/src/main/java/com/daftari/app/Guide.kt
-          rm -f v548-p1.b64 v548-p2.b64 v548-p3.b64 v548-p4.b64 v548-p5.b64
+          grep -q 'versionName = "5.49"' app/build.gradle.kts
+          grep -q 'versionCode = 65' app/build.gradle.kts
+          test -f app/src/main/java/com/daftari/app/V549Guide.kt
+          test -f app/src/main/java/com/daftari/app/V549Note.kt
+          grep -q 'v549GuideCards' app/src/main/java/com/daftari/app/Guide.kt
+          test -f app/src/main/res/layout/widget_icons_grid12.xml
+          grep -q 'daftari_reminders' app/src/main/res/xml/shortcuts.xml
+          grep -q 'applyBadge' app/src/main/java/com/daftari/app/V545Keyboard.kt
+          rm -f v549-p1.b64 v549-p2.b64 v549-p3.b64 v549-p4.b64 v549-p5.b64 v549-p6.b64 v549-p7.b64
 
       - name: Save source into the repository
         if: ${{ github.event_name == 'workflow_dispatch' }}
@@ -107,7 +111,7 @@ jobs:
           rm -rf keystore
           git add -A
           if git diff --cached --quiet; then echo "source already committed"; exit 0; fi
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.48) [skip ci]"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.49) [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME:-main}"
 
       - name: Set up JDK 17
@@ -152,8 +156,8 @@ jobs:
           echo "--- sha256 ---" >> build-info.txt
           sha256sum "$APK" >> build-info.txt
           cat build-info.txt
-          grep -q "versionName='5.48'" build-info.txt
-          grep -q "versionCode='64'" build-info.txt
+          grep -q "versionName='5.49'" build-info.txt
+          grep -q "versionCode='65'" build-info.txt
 
       - name: Verify the keyboard IME service is in the APK
         run: |
@@ -187,20 +191,20 @@ jobs:
           echo "clean: PDFBox resources are packaged"
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/daftari-5.48-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/daftari-5.49-debug.apk
 
-      - name: Ensure release v5.48-app
+      - name: Ensure release v5.49-app
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view v5.48-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.48-app -R "${{ github.repository }}" --title "Daftari 5.48" --notes "Daftari 5.48 (versionCode 64): online-first voice typing with big offline models, smarter backspace, clearer numbers, key preview, language swipe, caps lock, and guide/settings updates."
+          gh release view v5.49-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.49-app -R "${{ github.repository }}" --title "Daftari 5.49" --notes "Daftari 5.49 (versionCode 65): keyboard popups above key with swipe alternates, visible top-row numbers, reliable key sound, math row in symbols, voice undo/redo while mic is on, swipe-resize keyboard, compact notes top bar with one sort/filter menu, fullscreen sketch, safer offline voice, 6x2 widget with 12 icons, and more launcher shortcuts."
 
-      - name: Upload APK to release v5.48-app
+      - name: Upload APK to release v5.49-app
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          ls -la app/build/outputs/apk/debug/daftari-5.48-debug.apk
-          sha256sum app/build/outputs/apk/debug/daftari-5.48-debug.apk
-          gh release upload v5.48-app app/build/outputs/apk/debug/daftari-5.48-debug.apk -R "${{ github.repository }}" --clobber
-          gh release upload v5.48-app build-info.txt -R "${{ github.repository }}" --clobber
+          ls -la app/build/outputs/apk/debug/daftari-5.49-debug.apk
+          sha256sum app/build/outputs/apk/debug/daftari-5.49-debug.apk
+          gh release upload v5.49-app app/build/outputs/apk/debug/daftari-5.49-debug.apk -R "${{ github.repository }}" --clobber
+          gh release upload v5.49-app build-info.txt -R "${{ github.repository }}" --clobber
