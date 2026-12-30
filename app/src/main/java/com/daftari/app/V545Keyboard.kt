@@ -86,7 +86,8 @@ object KbPrefs {
             raw > 1.07f -> "large"
             else -> "med"
         }
-        return if (raw == "small" || raw == "large") raw else "med"
+        val str = raw as? String
+        return if (str == "small" || str == "large") str else "med"
     }
 
     fun setHeight(ctx: Context, v: String) {
