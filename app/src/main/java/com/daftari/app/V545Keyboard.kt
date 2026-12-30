@@ -1619,7 +1619,7 @@ class DaftariKeyboardService : InputMethodService() {
             bp.textSize = 9.5f * resources.displayMetrics.scaledDensity
             bp.typeface = android.graphics.Typeface.DEFAULT_BOLD
             bp.textAlign = android.graphics.Paint.Align.RIGHT
-            val x = width - px(4.5f)
+            val x = (width - px(4.5f)).toFloat()
             val y = px(4f).toFloat() + bp.textSize
             canvas.drawText(b, x, y, bp)
         }
