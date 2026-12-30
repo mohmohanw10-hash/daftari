@@ -1,0 +1,72 @@
+name: Build Daftari 5.50
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply 5.50 patch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          gh release download v5.50-patch -R "${{ github.repository }}" -p v550.patch --clobber
+          sha256sum v550.patch
+          git apply --verbose v550.patch
+          rm -f v550.patch
+          grep -q 'versionCode = 66' app/build.gradle.kts
+          grep -q 'versionName = "5.50"' app/build.gradle.kts
+          grep -q 'v550GuideCards' app/src/main/java/com/daftari/app/Guide.kt
+          grep -q 'fromUriBlocking' app/src/main/java/com/daftari/app/ImportDoc.kt
+      - name: Save source
+        continue-on-error: true
+        run: |
+          rm -rf keystore
+          git add -A
+          if git diff --cached --quiet; then echo "already committed"; exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Build v5.50 source [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME:-main}"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          set -e
+          test -n "$KEYSTORE_B64"
+          mkdir -p keystore
+          printf '%s' "$KEYSTORE_B64" | base64 -d > keystore/debug.p12
+          keytool -importkeystore -srckeystore keystore/debug.p12 -srcstoretype PKCS12 -srcstorepass android -srcalias androiddebugkey -destkeystore keystore/debug.jks -deststoretype JKS -deststorepass android -destkeypass android -destalias androiddebugkey -noprompt
+          keytool -list -v -keystore keystore/debug.jks -storepass android -alias androiddebugkey | grep -E "SHA1|SHA256|Alias"
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.2'
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Verify and release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump badging "$APK" | grep -E "^(package|sdkVersion|targetSdkVersion):" > build-info.txt || true
+          echo "--- signature ---" >> build-info.txt
+          "$BT/apksigner" verify --print-certs "$APK" >> build-info.txt 2>&1 || true
+          echo "--- sha256 ---" >> build-info.txt
+          sha256sum "$APK" >> build-info.txt
+          cat build-info.txt
+          grep -q "versionName='5.50'" build-info.txt
+          grep -q "versionCode='66'" build-info.txt
+          "$BT/aapt2" dump xmltree "$APK" --file AndroidManifest.xml | grep -q "DaftariKeyboardService"
+          unzip -l "$APK" | grep -q "method.xml"
+          cp "$APK" app/build/outputs/apk/debug/daftari-5.50-debug.apk
+          gh release view v5.50-app >/dev/null 2>&1 || gh release create v5.50-app --title "Daftari 5.50" --notes "Daftari 5.50 (versionCode 66)"
+          gh release upload v5.50-app app/build/outputs/apk/debug/daftari-5.50-debug.apk --clobber
+          gh release upload v5.50-app build-info.txt --clobber
