@@ -1,0 +1,26 @@
+name: Commit 5.50 source
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  commit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply and push
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          gh release download v5.50-patch -R "${{ github.repository }}" -p v550app.patch --clobber
+          git apply --verbose v550app.patch
+          rm -f v550app.patch
+          grep -q 'versionCode = 66' app/build.gradle.kts
+          grep -q 'v550GuideCards' app/src/main/java/com/daftari/app/Guide.kt
+          grep -q 'fromUriBlocking' app/src/main/java/com/daftari/app/ImportDoc.kt
+          git add app
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "v5.50 source [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME:-main}"
+          git log -1 --stat
