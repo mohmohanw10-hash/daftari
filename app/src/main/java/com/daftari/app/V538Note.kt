@@ -336,44 +336,55 @@ data class V538Rich(val text: String, val chars: List<V538Char>) {
     }
 }
 
-/** تحويل النص المنسق لعرضه جوه الحقل (ألوان/عريض/حجم/هايلايت + نتائج البحث). */
+/**
+ * ٥٫٥٠: تحويل النص المنسق لعرضه جوه الحقل (ألوان/عريض/حجم/هايلايت + نتائج البحث).
+ * مهم: بيرجع نفس النص اللي جاله بالظبط (نفس الطول حرف بحرف) — التنسيق بيتبني من rich بس
+ * لو النص مطابق ليه حرف بحرف؛ غير كده النص يتعرض عادي. كده OffsetMapping.Identity
+ * ما يطلعش خطأ «mapping out of range» وقت الـ IME/composing أو فتح الكيبورد.
+ */
 class V538Visual(
     private val rich: V538Rich,
     private val baseSp: Float,
     private val matches: List<IntRange>
 ) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
-        val n = rich.chars.size
-        val b = buildAnnotatedString {
-            append(rich.text)
-            var i = 0
-            while (i < n) {
-                val st = rich.chars[i]
-                var j = i + 1
-                while (j < n && rich.chars[j] == st) j++
-                val size: TextUnit = when {
-                    st.sz > 0f -> st.sz.sp
-                    st.hd -> (baseSp * 1.3f).sp
-                    else -> TextUnit.Unspecified
+        val src = text.text
+        val ann = buildAnnotatedString {
+            append(src)
+            val chars = rich.chars
+            val same = src == rich.text && chars.size == src.length
+            if (same && src.isNotEmpty()) {
+                val n = chars.size
+                var i = 0
+                while (i < n) {
+                    val st = chars[i]
+                    var j = i + 1
+                    while (j < n && chars[j] == st) j++
+                    val size: TextUnit = when {
+                        st.sz > 0f -> st.sz.sp
+                        st.hd -> (baseSp * 1.3f).sp
+                        else -> TextUnit.Unspecified
+                    }
+                    val style = SpanStyle(
+                        color = if (st.c != 0) Color(st.c) else Color.Unspecified,
+                        fontSize = size,
+                        fontWeight = if (st.b || st.hd) FontWeight.Bold else null,
+                        fontStyle = if (st.i) FontStyle.Italic else null,
+                        textDecoration = if (st.u) TextDecoration.Underline else null,
+                        background = if (st.h != 0) Color(st.h) else Color.Unspecified
+                    )
+                    addStyle(style, i, j)
+                    i = j
                 }
-                val style = SpanStyle(
-                    color = if (st.c != 0) Color(st.c) else Color.Unspecified,
-                    fontSize = size,
-                    fontWeight = if (st.b || st.hd) FontWeight.Bold else null,
-                    fontStyle = if (st.i) FontStyle.Italic else null,
-                    textDecoration = if (st.u) TextDecoration.Underline else null,
-                    background = if (st.h != 0) Color(st.h) else Color.Unspecified
-                )
-                addStyle(style, i, j)
-                i = j
             }
+            val len = src.length
             for (m in matches) {
-                val a = m.first.coerceIn(0, n)
-                val z = (m.last + 1).coerceIn(0, n)
+                val a = m.first.coerceIn(0, len)
+                val z = (m.last + 1).coerceIn(0, len)
                 if (z > a) addStyle(SpanStyle(background = Color(0x66FFE082)), a, z)
             }
         }
-        return TransformedText(b, OffsetMapping.Identity)
+        return TransformedText(ann, OffsetMapping.Identity)
     }
 }
 
@@ -1270,19 +1281,22 @@ fun V538NoteHost(
                     BasicTextField(
                         value = tf,
                         onValueChange = { new ->
+                            // ٥٫٥٠: حالة واحدة للكيبورد/الصوت — اللي الـ IME يبعته يتاخد زي ما هو
+                            // (بالـ selection والـ composing) من غير إعادة إدخال أو مسح، عشان
+                            // الكتابة بالصوت ما تتكررش جوه محرر الملاحظة.
                             if (readMode) {
-                                if (new.text == rich.text) tf = newTf(rich.text, new.selection)
+                                if (new.text == rich.text) tf = new
                             } else {
                                 if (new.text != rich.text) {
-                                    pushUndo()
+                                    if (new.composition == null) pushUndo()
                                     val upd = V538Rich.applyEdit(rich, new.text, pending)
                                     rich = upd
                                     pending = null
-                                    tf = newTf(upd.text, new.selection)
+                                    tf = if (new.text == upd.text) new else newTf(upd.text, new.selection)
                                     sync()
                                     undoTick++
                                 } else {
-                                    tf = newTf(rich.text, new.selection)
+                                    tf = new
                                 }
                             }
                         },

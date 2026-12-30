@@ -165,6 +165,41 @@ fun NotesTab(settings: Settings, signals: UiSignals) {
         }
     }
 
+    // ٥٫٥٠: فتح ملف Word (.docx) كملاحظة غنية جديدة
+    val wordImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val name = withContext(Dispatchers.IO) { ImportDoc.displayName(context, uri) }
+                val mime = try {
+                    context.contentResolver.getType(uri) ?: ""
+                } catch (e: Exception) {
+                    ""
+                }
+                val res = withContext(Dispatchers.IO) { ImportDoc.fromUri(context, uri, name, mime) }
+                val imported = res.doc
+                if (!res.ok || imported == null) {
+                    ToastCompat.show(context, res.message.ifBlank { "الاستيراد فشل" }, true)
+                } else {
+                    val base = Documents.newDoc()
+                    val d = NoteDates.withToday(
+                        base.copy(
+                            title = imported.title,
+                            blocks = imported.blocks,
+                            folder = folderFilter
+                        )
+                    )
+                    withContext(Dispatchers.IO) { Documents.save(context, d) }
+                    openId = d.id
+                    showTrash = false
+                    reloadTick++
+                    ToastCompat.show(context, "اتفتح ملف Word كملاحظة جديدة ✓")
+                }
+            }
+        }
+    }
+
     LaunchedEffect(signals.openDocSignal) {
         if (signals.openDocSignal > 0) {
             val id = signals.openDoc
@@ -312,6 +347,7 @@ fun NotesTab(settings: Settings, signals: UiSignals) {
                 onOpen = { doc -> if (doc.locked) lockedId = doc.id else openId = doc.id },
                 onRead = { doc -> if (doc.locked) lockedId = doc.id else readId = doc.id },
                 onNew = { showTemplates = true },
+                onImportWord = { runCatching { wordImportLauncher.launch(arrayOf("*/*")) } },
                 onTrashOpen = { showTrash = true },
                 onPdfTool = { showPdfTool = true },
                 onTasks = { showTasks = true },
@@ -395,6 +431,7 @@ private fun NotesList(
     onOpen: (Doc) -> Unit,
     onRead: (Doc) -> Unit,
     onNew: () -> Unit,
+    onImportWord: () -> Unit = {},
     onTrashOpen: () -> Unit,
     onPdfTool: () -> Unit,
     onTasks: () -> Unit,
@@ -488,6 +525,13 @@ private fun NotesList(
                         expanded = moreOpen,
                         onDismissRequest = { moreOpen = false }
                     ) {
+                        DropdownMenuItem(
+                            text = { Text("📥 فتح ملف Word (.docx)") },
+                            onClick = {
+                                moreOpen = false
+                                onImportWord()
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text(if (listMode == "lines") "• نقاط" else "▤ أسطر") },
                             onClick = {

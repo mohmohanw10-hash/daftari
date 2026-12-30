@@ -337,6 +337,30 @@ class MainActivity : ComponentActivity() {
             PdfBridge.pendingUri = pdf.toString()
         }
 
+        // ٥٫٥٠: ملف Word (.docx) جاي بـ«فتح بـ» — يتفتح كملاحظة غنية جديدة
+        val docxUri = takeDocxIntent(intent)
+        if (docxUri != null) {
+            val wName = runCatching { ImportDoc.displayName(this, docxUri) }.getOrDefault("")
+            val wMime = runCatching { contentResolver.getType(docxUri) ?: "" }.getOrDefault("")
+            val wRes = runCatching { ImportDoc.fromUriBlocking(this, docxUri, wName, wMime) }.getOrNull()
+            val wDoc = wRes?.doc
+            clearShare(intent)
+            if (wRes?.ok == true && wDoc != null) {
+                val folder = runCatching { SharePrefs.folder(this) }.getOrDefault("")
+                var nd = Documents.newDoc().copy(title = wDoc.title, blocks = wDoc.blocks)
+                if (folder.isNotBlank()) nd = nd.copy(folder = folder)
+                nd = NoteDates.withToday(nd)
+                nd = Documents.save(this, nd)
+                tab = TAB_EDITOR
+                settingsOpen = false
+                signals.requestOpenDoc(nd.id)
+                ToastCompat.show(this, "اتفتح ملف Word كملاحظة جديدة ✓")
+                return
+            } else {
+                ToastCompat.show(this, wRes?.message?.ifBlank { "مش قادر أفتح الملف" } ?: "مش قادر أفتح الملف", true)
+            }
+        }
+
         // ٥٫٢١: «شارك إلى دفتري» — مشاركة من تطبيق تاني (نص أو صورة أو PDF، واحد أو أكتر) أو «معالجة نص»
         val isShare = intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE
         // ٥٫٢٦: مشاركة نص فيه رابط → روابطي مباشرة من غير ملاحظة
@@ -374,6 +398,15 @@ class MainActivity : ComponentActivity() {
         val scheme = (uri.scheme ?: "").lowercase()
         if (scheme != "http" && scheme != "https") return null
         return uri.toString()
+    }
+
+    /** ٥٫٥٠: ملف Word (.docx) جاي من تطبيق تاني بـ«فتح بـ». */
+    private fun takeDocxIntent(intent: Intent): Uri? {
+        if (intent.action != Intent.ACTION_VIEW) return null
+        val uri = intent.data ?: return null
+        val type = (intent.type ?: "").lowercase()
+        val name = runCatching { ImportDoc.displayName(this, uri) }.getOrDefault("")
+        return if (type.contains("wordprocessingml") || name.endsWith(".docx", true)) uri else null
     }
 
     /** ملف PDF جاي من تطبيق تاني بـ«فتح بـ»: بيفتح في قارئ PDF. */
@@ -449,7 +482,19 @@ class MainActivity : ComponentActivity() {
             val name = displayName.ifBlank { u.lastPathSegment ?: "" }
             val isPdf = mime.contains("pdf") || type.contains("pdf") || name.endsWith(".pdf", true)
             val isAudio = AudioImport.isAudio(name, mime) || type.startsWith("audio/")
-            if (isAudio && !isPdf) {
+            // ٥٫٥٠: مشاركة/فتح ملف Word (.docx) من تطبيق تاني → ملاحظة غنية جديدة
+            val isDocx = name.endsWith(".docx", true) || mime.contains("wordprocessingml") ||
+                type.contains("wordprocessingml")
+            if (isDocx && !isPdf && !isAudio) {
+                val res = runCatching {
+                    ImportDoc.fromUriBlocking(this, u, name, mime.ifBlank { type })
+                }.getOrNull()
+                val imported = res?.doc
+                if (res?.ok == true && imported != null) {
+                    if (title.isBlank()) title = imported.title
+                    blocks.addAll(imported.blocks)
+                }
+            } else if (isAudio && !isPdf) {
                 val f = runCatching { AudioImport.copy(this, u, name, mime) }.getOrNull()
                 if (f != null) {
                     val audioTitle = name.substringBeforeLast('.').trim().ifBlank { "ملف صوتي" }

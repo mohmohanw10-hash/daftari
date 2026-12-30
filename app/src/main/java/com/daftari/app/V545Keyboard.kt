@@ -152,14 +152,27 @@ object KbPrefs {
         sp(ctx).edit().putString("kb_sound_style", if (v == "tick") "tick" else "click").apply()
     }
 
-    /** ٥٫٤٨: سلوك زر المسح ⌫ — word (كلمة — الافتراضي) / char (حرف عادي — القديم). */
+    /**
+     * ٥٫٥٠: سلوك زر المسح ⌫:
+     * auto (الافتراضي) = حرف حرف في الكتابة العادية، وكلمة كلمة وقت الكتابة بالصوت بس
+     * word = كلمة كلمة دايماً / char = حرف حرف دايماً
+     */
     fun backMode(ctx: Context): String {
-        val v = sp(ctx).getString("kb_back_mode", "word") ?: "word"
-        return if (v == "char") "char" else "word"
+        val v = sp(ctx).getString("kb_back_mode", "auto") ?: "auto"
+        return when (v) {
+            "word" -> "word"
+            "char" -> "char"
+            else -> "auto"
+        }
     }
 
     fun setBackMode(ctx: Context, v: String) {
-        sp(ctx).edit().putString("kb_back_mode", if (v == "char") "char" else "word").apply()
+        val n = when (v) {
+            "word" -> "word"
+            "char" -> "char"
+            else -> "auto"
+        }
+        sp(ctx).edit().putString("kb_back_mode", n).apply()
     }
 
     /** ٥٫٤٦: اهتزاز الأزرار — افتراضيًا مقفول. */
@@ -2208,7 +2221,14 @@ class DaftariKeyboardService : InputMethodService() {
     private fun attachBack(tv: TextView) {
         var repeating = false
         var consumed = false
-        val wordMode = { KbPrefs.backMode(this) == "word" }
+        // ٥٫٥٠: الوضع الافتراضي auto — المسح كلمة كلمة وقت الكتابة بالصوت بس، وغير كده حرف حرف
+        val wordMode = {
+            when (KbPrefs.backMode(this)) {
+                "word" -> true
+                "char" -> false
+                else -> voiceActive
+            }
+        }
         val repeatRun = object : Runnable {
             override fun run() {
                 repeating = true
@@ -2930,8 +2950,21 @@ class DaftariKeyboardService : InputMethodService() {
             KbPrefs.setSoundStyle(this, if (KbPrefs.soundStyle(this) == "tick") "click" else "tick")
             renderKeys()
         }
-        row("سلوك زر المسح ⌫: " + if (KbPrefs.backMode(this) == "word") "كلمة (الافتراضي)" else "حرف عادي (القديم)") {
-            KbPrefs.setBackMode(this, if (KbPrefs.backMode(this) == "word") "char" else "word")
+        row(
+            "سلوك زر المسح ⌫: " + when (KbPrefs.backMode(this)) {
+                "word" -> "كلمة كلمة دايماً"
+                "char" -> "حرف حرف دايماً"
+                else -> "تلقائي (حرف عادي، وكلمة وقت الصوت)"
+            }
+        ) {
+            KbPrefs.setBackMode(
+                this,
+                when (KbPrefs.backMode(this)) {
+                    "auto" -> "word"
+                    "word" -> "char"
+                    else -> "auto"
+                }
+            )
             renderKeys()
         }
         toggleRow("اهتزاز الأزرار", KbPrefs.haptic(this)) { KbPrefs.setHaptic(this, it) }
@@ -3023,6 +3056,10 @@ class DaftariKeyboardService : InputMethodService() {
         val et = runCatching { ic.getExtractedText(ExtractedTextRequest(), 0) }.getOrNull()
         if (et != null && et.selectionEnd > et.selectionStart) ic.commitText("", 1)
         else ic.deleteSurroundingText(1, 0)
+        if (voiceActive) {
+            voiceComposing = ""
+            voiceLastPartial = ""
+        }
         scheduleRefreshSuggestions(100)
     }
 
@@ -3041,6 +3078,10 @@ class DaftariKeyboardService : InputMethodService() {
         while (start > 0 && !before[start - 1].isWhitespace()) start--
         val n = before.length - start
         if (n > 0) ic.deleteSurroundingText(n, 0)
+        if (voiceActive) {
+            voiceComposing = ""
+            voiceLastPartial = ""
+        }
         scheduleRefreshSuggestions(100)
     }
 
