@@ -114,11 +114,31 @@ object KbPrefs {
         sp(ctx).edit().putBoolean("kb_clip_strip", v).apply()
     }
 
-    /** ٥٫٤٦: صوت الأزرار — افتراضيًا مقفول. */
-    fun sound(ctx: Context): Boolean = sp(ctx).getBoolean("kb_sound", false)
+    /** ٥٫٤٨: صوت الأزرار — افتراضيًا مفعّل. */
+    fun sound(ctx: Context): Boolean = sp(ctx).getBoolean("kb_sound", true)
 
     fun setSound(ctx: Context, v: Boolean) {
         sp(ctx).edit().putBoolean("kb_sound", v).apply()
+    }
+
+    /** ٥٫٤٨: نوع صوت الأزرار — click (نقرة) / tick (طقطقة). */
+    fun soundStyle(ctx: Context): String {
+        val v = sp(ctx).getString("kb_sound_style", "click") ?: "click"
+        return if (v == "tick") "tick" else "click"
+    }
+
+    fun setSoundStyle(ctx: Context, v: String) {
+        sp(ctx).edit().putString("kb_sound_style", if (v == "tick") "tick" else "click").apply()
+    }
+
+    /** ٥٫٤٨: سلوك زر المسح ⌫ — word (كلمة — الافتراضي) / char (حرف عادي — القديم). */
+    fun backMode(ctx: Context): String {
+        val v = sp(ctx).getString("kb_back_mode", "word") ?: "word"
+        return if (v == "char") "char" else "word"
+    }
+
+    fun setBackMode(ctx: Context, v: String) {
+        sp(ctx).edit().putString("kb_back_mode", if (v == "char") "char" else "word").apply()
     }
 
     /** ٥٫٤٦: اهتزاز الأزرار — افتراضيًا مقفول. */
@@ -290,74 +310,106 @@ class KbVoicePermActivity : Activity() {
  */
 object KbModel {
 
-    data class Info(val code: String, val title: String, val dirName: String, val mb: Double)
-
-    val ALL: List<Info> = listOf(
-        Info("ar", "العربية", "vosk-model-small-ar-0.3", 99.5),
-        Info("en", "English", "vosk-model-small-en-us-0.15", 40.0),
-        Info("fr", "Français", "vosk-model-small-fr-0.22", 41.0)
+    data class Info(
+        val id: String,
+        val code: String,
+        val title: String,
+        val dirName: String,
+        val mb: Double,
+        val big: Boolean = false
     )
 
-    fun info(code: String): Info = ALL.firstOrNull { it.code == code } ?: ALL[0]
+    /** ٥٫٤٨: الموديلات الصغيرة زي ما هي + موديلات أختيارية أكبر للعربي والإنجليزي (أولوية للأكبر لو محمّل). */
+    val ALL: List<Info> = listOf(
+        Info("ar", "ar", "العربية — الصغير", "vosk-model-small-ar-0.3", 99.5),
+        Info("ar_big", "ar", "العربية — الكبير", "vosk-model-ar-mgb2-0.4", 318.0, true),
+        Info("en", "en", "English — الصغير", "vosk-model-small-en-us-0.15", 40.0),
+        Info("en_big", "en", "English — الكبير", "vosk-model-en-us-0.22-lgraph", 128.0, true),
+        Info("fr", "fr", "Français — الصغير", "vosk-model-small-fr-0.22", 41.0)
+    )
+
+    fun byId(id: String): Info = ALL.firstOrNull { it.id == id } ?: ALL[0]
+
+    fun info(code: String): Info =
+        ALL.firstOrNull { it.id == code } ?: ALL.firstOrNull { it.code == code } ?: ALL[0]
 
     fun modelsRoot(ctx: Context): File = File(ctx.applicationContext.filesDir, "vosk/models").apply { mkdirs() }
 
     private fun usable(d: File): Boolean = File(d, "am").isDirectory || File(d, "conf").isDirectory
 
+    private fun dirOf(ctx: Context, inf: Info): File = File(modelsRoot(ctx), inf.dirName)
+
+    /** مجلد موديل معيّن بالـ id (للتنزيل والحذف). */
+    fun specificDir(ctx: Context, id: String): File = dirOf(ctx, byId(id))
+
+    fun isReady(ctx: Context, id: String): Boolean = usable(specificDir(ctx, id))
+
     /**
-     * مجلد الموديل للكود المطلوب. للعربي: لو الموديل الصغير مش موجود بس فيه أي موديل
-     * عربي تاني محمّل (زي موديل تفريغ التسجيل الكبير) بنستخدمه عشان الصوت العربي الأوفلاين يشتغل برضه.
+     * ٥٫٤٨: مجلد الموديل الأوفلاين للغة: الأولوية للموديل الكبير لو محمّل،
+     * وبعده الصغير، وللعربي أي موديل عربي تاني محمّل (زي موديل التفريغ).
      */
-    fun dir(ctx: Context, code: String): File {
+    fun dir(ctx: Context, lang: String): File {
         val root = modelsRoot(ctx)
-        val expected = File(root, info(code).dirName)
-        if (usable(expected)) return expected
-        if (code == "ar") {
+        val big = ALL.firstOrNull { it.code == lang && it.big }
+        if (big != null && usable(File(root, big.dirName))) return File(root, big.dirName)
+        val small = ALL.firstOrNull { it.code == lang && !it.big }
+        if (small != null && usable(File(root, small.dirName))) return File(root, small.dirName)
+        if (lang == "ar") {
             val alt = runCatching {
                 root.listFiles()?.firstOrNull { it.isDirectory && usable(it) }
             }.getOrNull()
             if (alt != null) return alt
         }
-        return expected
+        return File(root, (small ?: big ?: ALL[0]).dirName)
     }
 
-    fun isReady(ctx: Context, code: String): Boolean = usable(dir(ctx, code))
+    /** هل فيه أي موديل أوفلاين جاهز للغة دي؟ */
+    fun readyLang(ctx: Context, lang: String): Boolean = usable(dir(ctx, lang))
 
-    fun zipUrl(code: String): String =
-        "https://alphacephei.com/vosk/models/" + info(code).dirName + ".zip"
+    /** نوع الموديل الشغال للغة: big / small / alt / "" (مفيش). */
+    fun activeKind(ctx: Context, lang: String): String {
+        val d = dir(ctx, lang)
+        if (!usable(d)) return ""
+        if (ALL.any { it.code == lang && it.big && it.dirName == d.name }) return "big"
+        if (ALL.any { it.code == lang && !it.big && it.dirName == d.name }) return "small"
+        return "alt"
+    }
 
-    fun delete(ctx: Context, code: String) {
-        runCatching { dir(ctx, code).deleteRecursively() }
+    fun zipUrl(id: String): String =
+        "https://alphacephei.com/vosk/models/" + byId(id).dirName + ".zip"
+
+    fun delete(ctx: Context, id: String) {
+        runCatching { specificDir(ctx, id).deleteRecursively() }
     }
 
     /** يبدأ التحميل بالشاشة المشتركة (الميجا / المجموع) مع زرار «جرّب تاني» لو فشل. */
-    fun startDownload(ctx: Context, code: String) {
+    fun startDownload(ctx: Context, id: String) {
         val app = ctx.applicationContext
-        val inf = info(code)
-        if (isReady(app, code)) {
+        val inf = byId(id)
+        if (isReady(app, id)) {
             ToastCompat.show(app, "موديل ${inf.title} محمّل ✓")
             return
         }
         ModelDownloads.begin("موديل ${inf.title} للكتابة بالصوت — حوالي ${inf.mb} ميجا") {
-            ModelDownloads.runInBackground { download(app, code) }
+            ModelDownloads.runInBackground { download(app, id) }
         }
-        ModelDownloads.runInBackground { download(app, code) }
+        ModelDownloads.runInBackground { download(app, id) }
     }
 
-    suspend fun download(ctx: Context, code: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun download(ctx: Context, id: String): Boolean = withContext(Dispatchers.IO) {
         val app = ctx.applicationContext
-        val inf = info(code)
-        if (isReady(app, code)) {
+        val inf = byId(id)
+        if (isReady(app, id)) {
             ModelDownloads.finish()
             return@withContext true
         }
         val voskDir = File(app.filesDir, "vosk").apply { mkdirs() }
-        val zip = File(voskDir, "kb-${code}.zip")
-        val part = File(voskDir, "kb-${code}.zip.part")
+        val zip = File(voskDir, "kb-$id.zip")
+        val part = File(voskDir, "kb-$id.zip.part")
         runCatching { part.delete() }
         var total = 0L
         val downloaded = try {
-            val conn = URL(zipUrl(code)).openConnection() as HttpURLConnection
+            val conn = URL(zipUrl(id)).openConnection() as HttpURLConnection
             conn.connectTimeout = 20000
             conn.readTimeout = 180000
             conn.instanceFollowRedirects = true
@@ -395,8 +447,8 @@ object KbModel {
         ModelDownloads.progress(total)
         val unzipped = unzip(zip, modelsRoot(app))
         runCatching { zip.delete() }
-        if (!unzipped || !isReady(app, code)) {
-            runCatching { dir(app, code).deleteRecursively() }
+        if (!unzipped || !isReady(app, id)) {
+            runCatching { dirOf(app, inf).deleteRecursively() }
             ModelDownloads.fail("الملف اتحمّل بس فك الضغط فشل — جرّب تاني.")
             return@withContext false
         }
@@ -970,6 +1022,52 @@ object KbLearn {
     }
 
     /**
+     * ٥٫٤٨: تصحيح خفيف لنص التعرف الأوفلاين — بس لما التصحيح مؤكد:
+     * الكلمة مش موجودة في الشائع ولا في كلامه المتعلّم، وفيه كلمة واحدة بس قريبة منها بمسافة حرف واحد.
+     * لو فيه أكتر من احتمال أو الكلمة نفسها معروفة، تسيبها زي ما هي.
+     */
+    fun fixOfflineText(ctx: Context, lang: String, raw: String): String {
+        if (raw.isBlank()) return raw
+        if (COMMON[lang].isNullOrEmpty()) return raw
+        val parts = raw.split(" ").toMutableList()
+        synchronized(lock) {
+            val d = data(ctx, lang)
+            val common = commonNorm(lang)
+            val commonWords = COMMON[lang].orEmpty()
+            for (i in parts.indices) {
+                val original = parts[i]
+                if (original.isEmpty()) continue
+                // افصل علامات الترقيم في الأطراف
+                var lead = ""
+                var tail = ""
+                var core = original
+                while (core.isNotEmpty() && !core[0].isLetterOrDigit()) {
+                    lead += core[0]; core = core.substring(1)
+                }
+                while (core.isNotEmpty() && !core[core.length - 1].isLetterOrDigit()) {
+                    tail = core[core.length - 1] + tail; core = core.substring(0, core.length - 1)
+                }
+                if (core.length < 4) continue
+                val nc = norm(lang, core)
+                if (common.contains(nc) || d.uni.containsKey(core) || d.uni.containsKey(core.lowercase())) continue
+                var best: String? = null
+                var tie = false
+                for (w in commonWords) {
+                    val k = norm(lang, w)
+                    if (k == nc || kotlin.math.abs(k.length - nc.length) > 1) continue
+                    if (editDistance(nc, k, 1) == 1) {
+                        if (best == null) { best = w } else { tie = true }
+                    }
+                }
+                if (best == null || tie) continue
+                val chosen: String = best
+                parts[i] = lead + chosen + tail
+            }
+        }
+        return parts.joinToString(" ")
+    }
+
+    /**
      * ٥٫٤٦: الاقتراحات — لو الكلمة الحالية غلط، أول خانة بتبقى الكلمة المصححة (مظللة)
      * والباقي كلمات تالية؛ لو صح/مفيش تصحيح: إكمال الكلمة + ٣ كلمات تالية بالتكرار.
      */
@@ -1089,6 +1187,7 @@ class DaftariKeyboardService : InputMethodService() {
     private var lang = "ar"
     private var page = "letters" // letters | symbols | emoji | punct | menu | settings
     private var shift = false
+    private var capsLock = false
     private var enterLabel = "⏎"
     private var emojiCat = 0
     private var keepPage: String? = null
@@ -1115,6 +1214,9 @@ class DaftariKeyboardService : InputMethodService() {
     private val handler = Handler(Looper.getMainLooper())
     private val bg = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var repeatRunnable: Runnable? = null
+    private var previewPopup: android.widget.PopupWindow? = null
+    private val previewHide = Runnable { hideKeyPreview() }
+    private var pendingBackWord: Runnable? = null
 
     private val sugCache = object : LinkedHashMap<String, List<KbLearn.Sug>>(64, 0.75f, true) {
         override fun removeEldestEntry(
@@ -1154,15 +1256,74 @@ class DaftariKeyboardService : InputMethodService() {
     private fun px(v: Float): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
 
     private fun doFeedback(v: View) {
+        if (inKeysArea(v)) showKeyPreview(v)
         if (KbPrefs.haptic(this)) {
             runCatching { v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
         }
         if (KbPrefs.sound(this)) {
             runCatching {
                 val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                am.playSoundEffect(AudioManager.FX_KEY_CLICK)
+                val fx = if (KbPrefs.soundStyle(this) == "tick") {
+                    AudioManager.FX_KEYPRESS_STANDARD
+                } else {
+                    AudioManager.FX_KEY_CLICK
+                }
+                am.playSoundEffect(fx)
             }
         }
+    }
+
+    private fun inKeysArea(v: View): Boolean {
+        var p: Any? = v.parent
+        while (p != null) {
+            if (p === keysArea) return true
+            p = (p as? View)?.parent
+        }
+        return false
+    }
+
+    private fun hideKeyPreview() {
+        runCatching { previewPopup?.dismiss() }
+        previewPopup = null
+    }
+
+    /** ٥٫٤٨: فقاعة صغيرة فوق المفتاح فيها الحرف وقت الضغط (زي كيبورد سامسونج). */
+    private fun showKeyPreview(v: View) {
+        if (v !is TextView) return
+        val label = v.text?.toString() ?: return
+        if (label.isEmpty() || label.length > 2 || label == " ") return
+        hideKeyPreview()
+        val size = KbPrefs.sizeScale(this)
+        val tv = TextView(this).apply {
+            text = label
+            gravity = Gravity.CENTER
+            setTextColor(if (night) 0xFF17181C.toInt() else 0xFFFFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f * size)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            includeFontPadding = false
+            background = GradientDrawable().apply {
+                cornerRadius = px(8f).toFloat()
+                setColor(if (night) 0xFFD6DAE0.toInt() else 0xFF2B2D33.toInt())
+            }
+        }
+        val w = px(38f * size)
+        val h = px(48f * size)
+        val pop = android.widget.PopupWindow(tv, w, h, false).apply {
+            isOutsideTouchable = false
+            isFocusable = false
+            setBackgroundDrawable(
+                android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+            )
+            elevation = px(8f).toFloat()
+        }
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        val x = loc[0] + (v.width - w) / 2
+        val y = (loc[1] - h - px(4f)).coerceAtLeast(0)
+        runCatching { pop.showAtLocation(v, Gravity.NO_GRAVITY, x, y) }
+        previewPopup = pop
+        handler.removeCallbacks(previewHide)
+        handler.postDelayed(previewHide, 450L)
     }
 
     // ------------------------------------------------ الحياة
@@ -1176,6 +1337,7 @@ class DaftariKeyboardService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        hideKeyPreview()
         stopVoiceInternal()
         runCatching { KbLearn.flush(this) }
         runCatching { cm?.removePrimaryClipChangedListener(clipListener) }
@@ -1207,6 +1369,7 @@ class DaftariKeyboardService : InputMethodService() {
         keepPage = null
         page = requested ?: "letters"
         shift = false
+        capsLock = false
         val scale = KbPrefs.sizeScale(this)
         val suggestOn = KbPrefs.suggestOn(this)
         val clipOn = KbPrefs.clipStrip(this)
@@ -1275,6 +1438,7 @@ class DaftariKeyboardService : InputMethodService() {
         super.onStartInputView(info, restarting)
         page = "letters"
         shift = false
+        capsLock = false
         lastLearnedWord = ""
         lastLearnedPos = -1
         val action = (info?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
@@ -1601,11 +1765,14 @@ class DaftariKeyboardService : InputMethodService() {
         val variants: List<String>? = null
     )
 
-    /** ٥٫٤٧: مفتاح الحرف وفي ركنه الخلفي رقم صغير (أرقام صف الحروف العلوي). */
+    /** ٥٫٤٨: رقم واضح فوق الحرف في نص المفتاح (زي كيبورد سامسونج) — الرقم فوق والحرف تحته. */
     private inner class BadgeTextView(ctx: Context) : TextView(ctx) {
         var badge: String? = null
             set(v) {
                 field = v
+                if (!v.isNullOrEmpty()) {
+                    setPadding(paddingLeft, px(10f), paddingRight, 0)
+                }
                 invalidate()
             }
         private val bp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
@@ -1615,12 +1782,14 @@ class DaftariKeyboardService : InputMethodService() {
             val b = badge ?: return
             if (b.isEmpty()) return
             bp.color = textColor
-            bp.alpha = 105
-            bp.textSize = 9.5f * resources.displayMetrics.scaledDensity
-            bp.typeface = android.graphics.Typeface.DEFAULT_BOLD
-            bp.textAlign = android.graphics.Paint.Align.RIGHT
-            val x = (width - px(4.5f)).toFloat()
-            val y = px(4f).toFloat() + bp.textSize
+            bp.alpha = 155
+            bp.textSize = 11f * resources.displayMetrics.scaledDensity
+            bp.typeface = android.graphics.Typeface.create(
+                "sans-serif-medium", android.graphics.Typeface.NORMAL
+            )
+            bp.textAlign = android.graphics.Paint.Align.CENTER
+            val x = width / 2f
+            val y = px(2f) + bp.textSize
             canvas.drawText(b, x, y, bp)
         }
     }
@@ -1637,6 +1806,9 @@ class DaftariKeyboardService : InputMethodService() {
         tv.gravity = Gravity.CENTER
         tv.setTextColor(textColor)
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * factor)
+        tv.typeface = android.graphics.Typeface.create(
+            "sans-serif-medium", android.graphics.Typeface.NORMAL
+        )
         tv.isSingleLine = true
         tv.maxLines = 1
         tv.includeFontPadding = false
@@ -1703,13 +1875,75 @@ class DaftariKeyboardService : InputMethodService() {
         }
     }
 
+    private fun cancelPendingBack() {
+        pendingBackWord?.let { handler.removeCallbacks(it) }
+        pendingBackWord = null
+    }
+
+    private fun attachBack(tv: TextView) {
+        var repeating = false
+        var consumed = false
+        val wordMode = { KbPrefs.backMode(this) == "word" }
+        val repeatRun = object : Runnable {
+            override fun run() {
+                repeating = true
+                backspace()
+                handler.postDelayed(this, 45L)
+            }
+        }
+        tv.setOnTouchListener { v, ev ->
+            when (ev.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    doFeedback(v)
+                    repeating = false
+                    consumed = false
+                    val pending = pendingBackWord
+                    if (wordMode() && pending != null) {
+                        handler.removeCallbacks(pending)
+                        pendingBackWord = null
+                        consumed = true
+                        backspace()
+                    }
+                    handler.postDelayed(repeatRun, 300L)
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(repeatRun)
+                    if (!repeating) {
+                        if (consumed) {
+                            consumed = false
+                        } else if (wordMode()) {
+                            val r = Runnable {
+                                pendingBackWord = null
+                                deleteLastWord()
+                            }
+                            pendingBackWord = r
+                            handler.postDelayed(r, 260L)
+                        } else {
+                            backspace()
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(repeatRun)
+                    cancelPendingBack()
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
     private fun attachSpace(tv: TextView) {
         var downX = 0f
         var lastX = 0f
         var lastTapAt = 0L
         var cursorMode = false
+        var swiped = false
         val enterCursor = object : Runnable {
             override fun run() {
+                if (swiped) return
                 cursorMode = true
                 lastX = downX
                 runCatching { tv.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
@@ -1722,6 +1956,7 @@ class DaftariKeyboardService : InputMethodService() {
                     downX = ev.rawX
                     lastX = ev.rawX
                     cursorMode = false
+                    swiped = false
                     handler.postDelayed(enterCursor, 320L)
                     true
                 }
@@ -1734,12 +1969,19 @@ class DaftariKeyboardService : InputMethodService() {
                             moveCursor(steps)
                             lastX += steps * step
                         }
+                    } else if (!swiped && kotlin.math.abs(ev.rawX - downX) > px(34f)) {
+                        // ٥٫٤٨: سحب يمين أو شمال على المسافة = تبديل اللغة (ar → en → fr → ar)
+                        swiped = true
+                        handler.removeCallbacks(enterCursor)
                     }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     handler.removeCallbacks(enterCursor)
-                    if (!cursorMode) {
+                    if (swiped) {
+                        swiped = false
+                        cycleLang()
+                    } else if (!cursorMode) {
                         val now = System.currentTimeMillis()
                         if (now - lastTapAt in 0L..300L) {
                             lastTapAt = 0L
@@ -1753,6 +1995,7 @@ class DaftariKeyboardService : InputMethodService() {
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(enterCursor)
+                    swiped = false
                     true
                 }
                 else -> false
@@ -1769,7 +2012,7 @@ class DaftariKeyboardService : InputMethodService() {
             val tv = makeKeyView(spec.label, spec.special, baseSp)
             if (tv is BadgeTextView) tv.badge = spec.badge
             when {
-                spec.role == "back" -> attachRepeat(tv, { backspace() }, { backspace() }, swipeLeft = { deleteLastWord() })
+                spec.role == "back" -> attachBack(tv)
                 spec.role == "space" -> attachSpace(tv)
                 spec.role == "period" -> {
                     tv.setOnClickListener { commitPeriod() }
@@ -1843,8 +2086,13 @@ class DaftariKeyboardService : InputMethodService() {
         }
         row.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         val pw = row.measuredWidth
-        val offsetX = (anchor.width - pw) / 2
-        runCatching { pop.showAsDropDown(anchor, offsetX, 0) }.onFailure {
+        val ph = row.measuredHeight
+        val loc = IntArray(2)
+        anchor.getLocationOnScreen(loc)
+        val x = (loc[0] + (anchor.width - pw) / 2).coerceAtLeast(px(4f))
+        val above = loc[1] - ph - px(4f)
+        val y = if (above < px(8f)) loc[1] + anchor.height + px(4f) else above
+        runCatching { pop.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y) }.onFailure {
             runCatching { pop.showAsDropDown(anchor, 0, 0) }
         }
     }
@@ -1872,14 +2120,22 @@ class DaftariKeyboardService : InputMethodService() {
                 // والضغط المطوّل على الحرف يكتب الرقم اللي جواه (١–٠ عربي / 1–0 إنجليزي وفرنسي)
                 val nums = numberKeys()
                 val rows = if (oldLayout) letterRows3() else letterRows4()
-                val upper = shift || autoUpper()
+                val upper = shift || capsLock || autoUpper()
                 displayingUpper = upper
                 val isShiftRow = lang == "ar" && shift
                 for ((idx, r) in rows.withIndex()) {
                     val topRowWithNums = idx == 0 && !isShiftRow
                     if (idx == rows.size - 1) {
                         val specs = ArrayList<KeySpec>()
-                        specs.add(KeySpec("⇧", weight = 1.2f, special = true, action = { toggleShift() }))
+                        specs.add(
+                            KeySpec(
+                                if (capsLock) "⇪" else "⇧",
+                                weight = 1.2f,
+                                special = true,
+                                action = { toggleShift() },
+                                longAction = { toggleCapsLock() }
+                            )
+                        )
                         for ((ci, c) in r.withIndex()) {
                             val num = if (topRowWithNums && ci < nums.size) nums[ci] else null
                             val variants = if (lang == "ar" && !shift) AR_VARIANTS[c] else null
@@ -2246,18 +2502,26 @@ class DaftariKeyboardService : InputMethodService() {
             rebuildKeeping("settings")
         }
         toggleRow("صوت الأزرار", KbPrefs.sound(this)) { KbPrefs.setSound(this, it) }
+        row("نوع صوت الأزرار: " + if (KbPrefs.soundStyle(this) == "tick") "طقطقة" else "نقرة") {
+            KbPrefs.setSoundStyle(this, if (KbPrefs.soundStyle(this) == "tick") "click" else "tick")
+            renderKeys()
+        }
+        row("سلوك زر المسح ⌫: " + if (KbPrefs.backMode(this) == "word") "كلمة (الافتراضي)" else "حرف عادي (القديم)") {
+            KbPrefs.setBackMode(this, if (KbPrefs.backMode(this) == "word") "char" else "word")
+            renderKeys()
+        }
         toggleRow("اهتزاز الأزرار", KbPrefs.haptic(this)) { KbPrefs.setHaptic(this, it) }
         toggleRow("تصحيح الإملاء", KbPrefs.autoCorrect(this)) { KbPrefs.setAutoCorrect(this, it) }
         toggleRow("حرف كبير أول الجملة", KbPrefs.autoCap(this)) { KbPrefs.setAutoCap(this, it) }
         toggleRow("مسافة تلقائية بعد النقطة", KbPrefs.autoSpace(this)) { KbPrefs.setAutoSpace(this, it) }
         for (inf in KbModel.ALL) {
-            val ready = KbModel.isReady(this, inf.code)
+            val ready = KbModel.isReady(this, inf.id)
             row("موديل صوت ${inf.title}: " + if (ready) "محمّل ✓ (اضغط للحذف)" else "تنزيل (${inf.mb} ميجا)") {
                 if (ready) {
-                    KbModel.delete(this, inf.code)
+                    KbModel.delete(this, inf.id)
                     ToastCompat.show(this, "اتمسح موديل ${inf.title}")
                 } else {
-                    KbModel.startDownload(this, inf.code)
+                    KbModel.startDownload(this, inf.id)
                     ToastCompat.show(this, "بيحمّل موديل ${inf.title} — كمّل عادي")
                 }
                 renderKeys()
@@ -2279,14 +2543,15 @@ class DaftariKeyboardService : InputMethodService() {
     private val langWordChar = Regex("[\\p{L}\\p{M}\\u0640'’]")
 
     private fun commitKey(text: String) {
+        cancelPendingBack()
         val ic = currentInputConnection ?: return
         ic.commitText(text, 1)
         if (!isWordChar(text)) learnFromField()
-        if (shift && lang != "ar") {
+        if (shift && !capsLock && lang != "ar") {
             shift = false
             renderKeys()
         } else if (text.length == 1 && text[0].isLetter() && lang != "ar" &&
-            KbPrefs.autoCap(this) && autoUpper() != displayingUpper
+            !capsLock && KbPrefs.autoCap(this) && autoUpper() != displayingUpper
         ) {
             renderKeys()
         }
@@ -2313,7 +2578,19 @@ class DaftariKeyboardService : InputMethodService() {
     }
 
     private fun toggleShift() {
-        shift = !shift
+        if (capsLock) {
+            capsLock = false
+            shift = false
+        } else {
+            shift = !shift
+        }
+        renderKeys()
+    }
+
+    /** ٥٫٤٨: الضغط المطوّل على ⇧ = Caps Lock (حروف كبيرة مستمرة لحد ما تدوس ⇧ تاني). */
+    private fun toggleCapsLock() {
+        capsLock = !capsLock
+        shift = capsLock
         renderKeys()
     }
 
@@ -2385,6 +2662,7 @@ class DaftariKeyboardService : InputMethodService() {
         }
         KbPrefs.setLang(this, lang)
         shift = false
+        capsLock = false
         renderKeys()
         scheduleRefreshSuggestions(60)
         ToastCompat.show(
@@ -2557,7 +2835,19 @@ class DaftariKeyboardService : InputMethodService() {
     private var speechCode = "ar"
     private var speechFailures = 0
     private val speechRestart = Runnable {
-        if (voiceActive && voiceThread == null && speech != null) startListeningOn()
+        if (!voiceActive || voiceThread != null || speech == null) return@Runnable
+        val online = isOnline()
+        if (online && speechPreferOffline) {
+            // النت رجع — نرجع للأونلاين على طول
+            stopVoiceInternal()
+            beginVoice()
+        } else if (!online && !speechPreferOffline) {
+            // النت قطع — دلوقتي بس نسمح بالأوفلاين
+            stopVoiceInternal()
+            routeOffline(lang)
+        } else {
+            startListeningOn()
+        }
     }
     private val micPulse = object : Runnable {
         private var dim = false
@@ -2630,14 +2920,35 @@ class DaftariKeyboardService : InputMethodService() {
             sp.edit().putBoolean("kb_voice_seen", true).apply()
             ToastCompat.show(this, "أول تشغيل للكتابة بالصوت بيجهّز خدمة الصوت — بعد كده تبدأ على طول")
         }
-        // ٥٫٤٦: نت موجود → التعرف الأونلاين (جوجل) دايماً؛ الأوفلاين (Vosk/بدون نت) بس لما النت مقطوع
+        // ٥٫٤٨: قاعدة صارمة — فيه نت؟ أونلاين (جوجل) دايماً وممنوع التحويل لأوفلاين. النت مقطوع؟ أوفلاين بس.
         if (isOnline()) {
+            showVoiceEngine("أونلاين (جوجل)")
             startSystemSpeech(lang, preferOffline = false)
-        } else if (KbModel.isReady(this, lang)) {
-            startVosk(lang)
         } else {
-            startSystemSpeech(lang, preferOffline = true)
+            routeOffline(lang)
         }
+    }
+
+    /** ٥٫٤٨: لما النت يكون مقطوع فعلاً — Vosk (الكبير أولاً لو محمّل) أو أوفلاين الجهاز. */
+    private fun routeOffline(code: String) {
+        if (KbModel.readyLang(this, code)) {
+            val kind = KbModel.activeKind(this, code)
+            val name = when (kind) {
+                "big" -> "الموديل الكبير"
+                "small" -> "الموديل الصغير"
+                else -> "موديل أوفلاين"
+            }
+            showVoiceEngine("أوفلاين (Vosk — $name)")
+            startVosk(code)
+        } else {
+            showVoiceEngine("أوفلاين (الجهاز)")
+            startSystemSpeech(code, preferOffline = true)
+        }
+    }
+
+    /** ٥٫٤٨: رسالة صغيرة ~١٫٥ ثانية تقول شغال أونلاين ولا أوفلاين. */
+    private fun showVoiceEngine(text: String) {
+        runCatching { ToastCompat.show(this, text) }
     }
 
     private fun stopVoice() {
@@ -2672,7 +2983,29 @@ class DaftariKeyboardService : InputMethodService() {
 
     private fun parseVoskField(raw: String?, field: String): String {
         if (raw.isNullOrBlank()) return ""
-        return runCatching { JSONObject(raw).optString(field, "").trim() }.getOrDefault("")
+        return runCatching {
+            val jo = JSONObject(raw)
+            val direct = jo.optString(field, "").trim()
+            if (direct.isNotEmpty() || field != "text") return@runCatching direct
+            // ٥٫٤٨: n-best — لو فيه بدائل نختار الأعلى ثقة
+            val alts = jo.optJSONArray("alternatives")
+            if (alts != null && alts.length() > 0) {
+                var best = ""
+                var bestConf = -1.0
+                for (i in 0 until alts.length()) {
+                    val a = alts.optJSONObject(i) ?: continue
+                    val t = a.optString("text", "").trim()
+                    val c = a.optDouble("confidence", 0.0)
+                    if (t.isNotEmpty() && c > bestConf) {
+                        bestConf = c
+                        best = t
+                    }
+                }
+                best
+            } else {
+                direct
+            }
+        }.getOrDefault("")
     }
 
     /**
@@ -2735,6 +3068,7 @@ class DaftariKeyboardService : InputMethodService() {
     }
 
     private fun commitVoiceFinal(text: String, session: Int = voiceSession) {
+        cancelPendingBack()
         val clean = tidyVoiceFinal(text)
         handler.post {
             val ic = currentInputConnection
@@ -2799,6 +3133,11 @@ class DaftariKeyboardService : InputMethodService() {
                 model = loadedModel
                 val recognizer = Recognizer(loadedModel, 16000f)
                 rec = recognizer
+                // ٥٫٤٨: n-best لو الـ API يدعمه (بيتجاهل بهدوء لو مش موجود)
+                runCatching {
+                    recognizer.javaClass.getMethod("setMaxAlternatives", Integer.TYPE)
+                        .invoke(recognizer, 3)
+                }
                 val minBuf = AudioRecord.getMinBufferSize(
                     16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
                 )
@@ -2816,7 +3155,8 @@ class DaftariKeyboardService : InputMethodService() {
                 } else {
                     voiceRecord = record
                     record.startRecording()
-                    val buf = ByteArray(2048)
+                    // ٥٫٤٨: مقاطع قصيرة (~100 مللي) مع endpointing بتاع Vosk — الجملة تتثبت أول ما تسكت
+                    val buf = ByteArray(3200)
                     while (!voiceStop) {
                         val n = record.read(buf, 0, buf.size)
                         if (n > 0) {
@@ -2824,15 +3164,25 @@ class DaftariKeyboardService : InputMethodService() {
                             val raw = if (ended) recognizer.result else recognizer.partialResult
                             val text = parseVoskField(raw, if (ended) "text" else "partial")
                             if (ended) {
-                                if (text.isNotEmpty()) commitVoiceFinal(text, mySession)
-                                else if (voiceComposing.isNotEmpty()) updateVoicePartial("", mySession)
+                                if (text.isNotEmpty()) {
+                                    val fixed = runCatching {
+                                        KbLearn.fixOfflineText(app, code, text)
+                                    }.getOrDefault(text)
+                                    commitVoiceFinal(fixed, mySession)
+                                } else if (voiceComposing.isNotEmpty()) {
+                                    updateVoicePartial("", mySession)
+                                }
                             } else if (text.isNotEmpty()) {
                                 updateVoicePartial(text, mySession)
                             }
                         }
                     }
                     val fin = recognizer.finalResult
-                    commitVoiceFinal(parseVoskField(fin, "text"), mySession)
+                    val finText = parseVoskField(fin, "text")
+                    val finFixed = if (finText.isNotEmpty()) {
+                        runCatching { KbLearn.fixOfflineText(app, code, finText) }.getOrDefault(finText)
+                    } else finText
+                    commitVoiceFinal(finFixed, mySession)
                 }
             } catch (e: Throwable) {
                 handler.post { ToastCompat.show(app, "الكتابة بالصوت وقفت — جرّب تاني", true) }
@@ -2870,6 +3220,19 @@ class DaftariKeyboardService : InputMethodService() {
      * • زر 🎤 بينبض وهو سامع (مؤشر الاستماع).
      */
     private fun startSystemSpeech(code: String, preferOffline: Boolean) {
+        // ٥٫٤٨: فيه نت؟ يبقى أونلاين (جوجل) بس — ممنوع ننزل على موديل أوفلاين طول ما النت موجود
+        val online = isOnline()
+        if (!preferOffline && !online) {
+            stopVoiceInternal()
+            routeOffline(code)
+            return
+        }
+        if (preferOffline && online) {
+            stopVoiceInternal()
+            showVoiceEngine("أونلاين (جوجل)")
+            startSystemSpeech(code, preferOffline = false)
+            return
+        }
         val tag = tagOf(code)
         if (voiceActive && speech != null && speechLangTag == tag &&
             speechPreferOffline == preferOffline && voiceThread == null
@@ -2883,7 +3246,15 @@ class DaftariKeyboardService : InputMethodService() {
         speechLangTag = tag
         val available = runCatching { SpeechRecognizer.isRecognitionAvailable(this) }.getOrDefault(false)
         if (!available) {
-            if (KbModel.isReady(this, code)) {
+            if (!preferOffline) {
+                ToastCompat.show(
+                    this,
+                    "التعرف الأونلاين (جوجل) مش متاح على الجهاز — جرّب تاني",
+                    true
+                )
+                return
+            }
+            if (KbModel.readyLang(this, code)) {
                 startVosk(code)
                 return
             }
@@ -2892,7 +3263,11 @@ class DaftariKeyboardService : InputMethodService() {
         }
         val sr = runCatching { SpeechRecognizer.createSpeechRecognizer(this) }.getOrNull()
         if (sr == null) {
-            if (KbModel.isReady(this, code)) {
+            if (!preferOffline) {
+                ToastCompat.show(this, "التعرف الأونلاين (جوجل) مش متاح — جرّب تاني", true)
+                return
+            }
+            if (KbModel.readyLang(this, code)) {
                 startVosk(code)
                 return
             }
@@ -2951,6 +3326,17 @@ class DaftariKeyboardService : InputMethodService() {
 
     private fun recreateSpeechAndListen() {
         if (!voiceActive) return
+        if (!speechPreferOffline && !isOnline()) {
+            stopVoiceInternal()
+            routeOffline(lang)
+            return
+        }
+        if (speechPreferOffline && isOnline()) {
+            stopVoiceInternal()
+            showVoiceEngine("أونلاين (جوجل)")
+            startSystemSpeech(lang, preferOffline = false)
+            return
+        }
         val old = speech
         speech = null
         old?.let {
@@ -2999,21 +3385,44 @@ class DaftariKeyboardService : InputMethodService() {
                         SpeechRecognizer.ERROR_NETWORK,
                         SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
                         SpeechRecognizer.ERROR_SERVER -> {
-                            if (!speechPreferOffline && KbModel.isReady(this@DaftariKeyboardService, speechCode)) {
-                                val c = speechCode
-                                stopVoiceInternal()
-                                startVosk(c)
-                            } else {
-                                speechFailures++
-                                if (speechFailures <= 2) {
-                                    scheduleSpeechRestart(350L)
-                                } else {
+                            if (!speechPreferOffline) {
+                                // ٥٫٤٨: ممنوع التحويل لأوفلاين طول ما النت موجود — نعيد المحاولة أونلاين
+                                if (!isOnline()) {
                                     stopVoiceInternal()
-                                    ToastCompat.show(
-                                        this@DaftariKeyboardService,
-                                        "مفيش نت للكتابة بالصوت — نزّل موديل أوفلاين من الإعدادات",
-                                        true
-                                    )
+                                    routeOffline(speechCode)
+                                } else {
+                                    speechFailures++
+                                    if (speechFailures == 3) {
+                                        ToastCompat.show(
+                                            this@DaftariKeyboardService,
+                                            "مشكلة نت في التعرف الأونلاين — بجرّب تاني",
+                                            false
+                                        )
+                                    }
+                                    if (speechFailures >= 2) {
+                                        recreateSpeechAndListen()
+                                    } else {
+                                        scheduleSpeechRestart(500L)
+                                    }
+                                }
+                            } else {
+                                // أوفلاين الجهاز: لو النت رجع نرجع أونلاين، وإلا نعيد المحاولة
+                                if (isOnline()) {
+                                    stopVoiceInternal()
+                                    showVoiceEngine("أونلاين (جوجل)")
+                                    startSystemSpeech(speechCode, preferOffline = false)
+                                } else {
+                                    speechFailures++
+                                    if (speechFailures <= 4) {
+                                        scheduleSpeechRestart(500L)
+                                    } else {
+                                        stopVoiceInternal()
+                                        ToastCompat.show(
+                                            this@DaftariKeyboardService,
+                                            "الكتابة بالصوت الأوفلاين وقفت — جرّب تاني",
+                                            true
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -3030,7 +3439,7 @@ class DaftariKeyboardService : InputMethodService() {
                         SpeechRecognizer.ERROR_CLIENT,
                         SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
                             speechFailures++
-                            if (speechFailures <= 2) {
+                            if (speechFailures <= 4) {
                                 recreateSpeechAndListen()
                             } else {
                                 stopVoiceInternal()

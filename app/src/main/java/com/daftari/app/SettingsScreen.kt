@@ -2961,6 +2961,20 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
             )
         }
 
+        // ------------------------------------------------ ٥٫٤٨: الجديد
+        SettingsCard(query = q, title = "٥٫٤٨: الجديد") {
+            Text(
+                    "• الكتابة بالصوت: قاعدة صارمة — طول ما فيه نت بيستخدم التعرف الأونلاين (جوجل) دايماً ومستحيل ينزل لموديل أوفلاين حتى لو حصل خطأ، بيعيد المحاولة أونلاين. الموديل الأوفلاين (Vosk أو أوفلاين الجهاز) بيشتغل بس لما النت يكون مقطوع فعلاً، والنت بيتفحص تاني مع كل إعادة تشغيل. وأول ما تدوس 🎤 بتطلع رسالة صغيرة ~١٫٥ ثانية: «أونلاين (جوجل)» أو «أوفلاين (Vosk — الموديل الكبير/الصغير)» أو «أوفلاين (الجهاز)».\n" +
+                    "• موديلات الصوت الأوفلاين: اتضاف موديلين اختياريين أكبر — العربي «vosk-model-ar-mgb2-0.4» (~٣١٨ ميجا) والإنجليزي «vosk-model-en-us-0.22-lgraph» (~١٢٨ ميجا) — تنزيل/حذف زي الصغار، والقديم الصغير لسه موجود. الأولوية للموديل الكبير لو محمّل (الصغير مش بيشتغل وهو موجود)، وموديل Vosk مش بيشتغل طول ما النت موجود.\n" +
+                    "• تحسين جودة الأوفلاين: جمل بتتفصل بمقاطع قصيرة (~١٠٠ مللي) مع نهاية الجملة بتاعة Vosk، اختيار أفضل نتيجة (n-best) لو متاحة، وتصحيح خفيف ومؤكد بس للكلمات الغلط من قاموس كيبوردك المتعلّم والكلمات الشائعة.\n" +
+                    "• زر المسح ⌫: الافتراضي ضغطة = مسح آخر كلمة، ضغطتين = مسح حرف واحد، والضغط المطوّل = مسح حروف بسرعة وهي مستمرة. وفي الإعدادات «سلوك زر المسح ⌫»: كلمة (الافتراضي) أو حرف عادي (القديم).\n" +
+                    "• الكيبورد: الحروف بقت أعرض/أوضح شوية، صوت الأزرار بقى مفعّل افتراضيًا (وفيه اختيار «نقرة/طقطقة»)، وفوق كل مفتاح فقاعة صغيرة بتظهر فيه الحرف وقت الضغط، والأرقام بقت واضحة فوق الحرف في نص المفتاح (الرقم فوق والحرف تحته — ١–٠ عربي و1–0 إنجليزي/فرنسي).\n" +
+                    "• المسافة: سحب يمين أو شمال على المسافة بيبدّل اللغة (عربي → إنجليزي → فرنسي → عربي) — كل سحبة لغة، وزر 🌐 لسه شغال. و⇧: الضغط المطوّل = Caps Lock (حروف كبيرة مستمرة لحد ما تدوس ⇧ تاني)، والضغطة العادية حرف كبير واحد زي ما هو.\n" +
+                    "• قايمة أشكال الحروف والضغط المطوّل بقت تظهر فوق المفتاح المضغوط مش تحته عشان الصباع ما يغطيهاش.",
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+
         // ------------------------------------------------ ٥٫٤٧: الجديد
         SettingsCard(query = q, title = "٥٫٤٧: الجديد") {
             Text(
@@ -3012,6 +3026,8 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
             var kbOldLayout by remember { mutableStateOf(KbPrefs.oldLayout(context)) }
             var kbClipStrip by remember { mutableStateOf(KbPrefs.clipStrip(context)) }
             var kbSound by remember { mutableStateOf(KbPrefs.sound(context)) }
+            var kbSoundStyle by remember { mutableStateOf(KbPrefs.soundStyle(context)) }
+            var kbBackMode by remember { mutableStateOf(KbPrefs.backMode(context)) }
             var kbHaptic by remember { mutableStateOf(KbPrefs.haptic(context)) }
             var kbAutoCorrect by remember { mutableStateOf(KbPrefs.autoCorrect(context)) }
             var kbAutoCap by remember { mutableStateOf(KbPrefs.autoCap(context)) }
@@ -3033,7 +3049,7 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
                 )
             }
             val modelReady: Map<String, Boolean> = remember(kbTick) {
-                KbModel.ALL.associate { it.code to KbModel.isReady(context, it.code) }
+                KbModel.ALL.associate { it.id to KbModel.isReady(context, it.id) }
             }
             Text(
                 "كيبورد خفيف جوه دفتري بيشتغل بس وهو ظاهر على الشاشة — لو رجعت لكيبورد سامسونج كل حاجة زي ما كانت. " +
@@ -3132,10 +3148,44 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
                 KbPrefs.setClipStrip(context, on)
                 settings.click()
             }
-            SwitchRow("صوت الأزرار", kbSound) { on ->
+            SwitchRow("صوت الأزرار (مفعّل افتراضيًا)", kbSound) { on ->
                 kbSound = on
                 KbPrefs.setSound(context, on)
                 settings.click()
+            }
+            Text("نوع صوت الأزرار:", style = MaterialTheme.typography.labelMedium)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                for ((id, label) in listOf("click" to "نقرة", "tick" to "طقطقة")) {
+                    FilterChip(
+                        selected = kbSoundStyle == id,
+                        onClick = {
+                            kbSoundStyle = id
+                            KbPrefs.setSoundStyle(context, id)
+                            settings.click()
+                        },
+                        label = { Text(label) }
+                    )
+                }
+            }
+            Text("سلوك زر المسح ⌫:", style = MaterialTheme.typography.labelMedium)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                for ((id, label) in listOf("word" to "كلمة (الافتراضي)", "char" to "حرف عادي (القديم)")) {
+                    FilterChip(
+                        selected = kbBackMode == id,
+                        onClick = {
+                            kbBackMode = id
+                            KbPrefs.setBackMode(context, id)
+                            settings.click()
+                        },
+                        label = { Text(label) }
+                    )
+                }
             }
             SwitchRow("اهتزاز الأزرار", kbHaptic) { on ->
                 kbHaptic = on
@@ -3183,7 +3233,7 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
                 style = MaterialTheme.typography.labelMedium
             )
             for (inf in KbModel.ALL) {
-                val ready = modelReady[inf.code] == true
+                val ready = modelReady[inf.id] == true
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 1.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -3195,13 +3245,13 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
                     )
                     if (ready) {
                         TextButton(onClick = {
-                            KbModel.delete(context, inf.code)
+                            KbModel.delete(context, inf.id)
                             kbTick = kbTick + 1
                             ToastCompat.show(context, "اتمسح موديل ${inf.title}")
                         }) { Text("حذف") }
                     } else {
                         TextButton(onClick = {
-                            KbModel.startDownload(context, inf.code)
+                            KbModel.startDownload(context, inf.id)
                             kbTick = kbTick + 1
                         }) { Text("تنزيل") }
                     }
@@ -3211,7 +3261,8 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
                 "ملاحظات: الكيبورد ما بيستهلكش حاجة وهو مقفول، وبيشتغل بس وهو ظاهر. " +
                     "الصوت العربي أوفلاين محتاج موديل العربية (~٩٩٫٥ ميجا Zip، وبعد الفك ~١٥٠–٢٠٠ ميجا على الجهاز)؛ الإنجليزي والفرنسي ~٤٠ ميجا لكل واحد. " +
                     "من غير موديل، الكتابة بالصوت بتستخدم خدمة الصوت في الموبايل (ممكن تحتاج نت). " +
-                    "زر 📋 في الكيبورد بيفتح «حافظة النصوص». شريط الاقتراحات فوق الكيبورد بيتعلّم من كتاباتك محليًا — تقدر تخفيه من المفتاح فوق أو تمسح تعلّمه. ولتعطيل الكيبورد: إعدادات الموبايل ← إدارة الكيبوردات ← شيل «كيبورد دفتري».",
+                    "زر 📋 في الكيبورد بيفتح «حافظة النصوص». شريط الاقتراحات فوق الكيبورد بيتعلّم من كتاباتك محليًا — تقدر تخفيه من المفتاح فوق أو تمسح تعلّمه. ولتعطيل الكيبورد: إعدادات الموبايل ← إدارة الكيبوردات ← شيل «كيبورد دفتري». " +
+                    "موديلات أكبر اختيارية (٥٫٤٨): العربي ~٣١٨ ميجا والإنجليزي ~١٢٨ ميجا — لو محمّلة بتشتغل بدل الصغير أوتوماتيك في الأوفلاين.",
                 style = MaterialTheme.typography.labelSmall
             )
         }
@@ -3633,7 +3684,7 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
 
         SettingsCard(query = q, title = "عن دفتري") {
             Text(
-                "دفتري ٥٫٤٧ — محرر ملاحظات ومسجل صوتي وأدوات ومسبحة ومواقيت صلاة وأذان وقبلة وماسح مستندات وكيبورد دفتري، كله على جهازك من غير إنترنت.",
+                "دفتري ٥٫٤٨ — محرر ملاحظات ومسجل صوتي وأدوات ومسبحة ومواقيت صلاة وأذان وقبلة وماسح مستندات وكيبورد دفتري، كله على جهازك من غير إنترنت.",
                 style = MaterialTheme.typography.bodySmall
             )
             Spacer(Modifier.height(4.dp))
@@ -3791,6 +3842,7 @@ private val settingsKeywords = mapOf(
     "٥٫٤٥: الجديد" to "٥٫٤٥ جديد كيبورد لوحة مفاتيح حافظة النصوص مزامنة صوت موديل عربي أوفلاين اقتراح الكلمة التالية شريط الاقتراحات تعلم",
     "٥٫٤٦: الجديد" to "٥٫٤٦ جديد كيبورد لوحة مفاتيح ٤ صفوف حروف ذ إيموجي أسهم مؤشر منسوخات تصحيح إملاء صوت اهتزاز مسافة الوضع السابق اختيار الكيبورد",
     "٥٫٤٧: الجديد" to "٥٫٤٧ جديد حافظة النصوص صفحة مضغوطة نافذة التعديل أكبر اتجاه النص فقاعة تبديل أشكال الحروف أرقام خلف الصف العلوي الفاصلة زر الإيموجي الكتابة بالصوت إلحاق مسافة المثبتة كيبورد دفتري",
+    "٥٫٤٨: الجديد" to "٥٫٤٨ جديد كيبورد دفتري كتابة بالصوت أونلاين جوجل أوفلاين فوسك Vosk موديل كبير صغير موديلات الصوت سلوك زر المسح زر المسح ⌫ مسح كلمة ضغطتين حرف صوت الأزرار نقرة طقطقة فقاعة الحرف أرقام فوق الحرف المسافة سحب تبديل اللغة Caps Lock ⇧ قايمة الأشكال فوق المفتاح دقة",
     "عن دفتري" to "إصدار نسخة عن معلومات عن"
 )
 
