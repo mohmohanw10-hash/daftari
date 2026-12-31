@@ -11,8 +11,8 @@ android {
         applicationId = "com.daftari.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 66
-        versionName = "5.50"
+        versionCode = 67
+        versionName = "5.51"
         // light build: native libs for arm64 only; OCR/Vosk models downloaded on first use
         ndk {
             abiFilters += listOf("arm64-v8a")

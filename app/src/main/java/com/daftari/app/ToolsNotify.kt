@@ -28,7 +28,7 @@ object ToolsNotify {
     const val ID = 9130
     const val CHANNEL = "tools_v514"
     const val ACTION_TOGGLE_RECORD = "com.daftari.app.TOOLS_TOGGLE_RECORD"
-    const val MAX_SLOTS = 13
+    const val MAX_SLOTS = 16
 
     /** 5.29: أداة واحدة في شريط الأدوات. */
     data class StripTool(val id: String, val label: String, val short: String, val icon: Int)
@@ -47,23 +47,30 @@ object ToolsNotify {
         StripTool("pdf", "قارئ PDF", "PDF", R.drawable.ic_daf_pdf),
         StripTool("quick_note", "ملاحظة سريعة", "سريعة", R.drawable.ic_daf_quicknote),
         StripTool("accounts", "الحسابات", "حساب", R.drawable.ic_daf_accounts),
-        StripTool("clipboard", "حافظة النصوص", "نصوص", R.drawable.ic_daf_clipboard)
+        StripTool("clipboard", "حافظة النصوص", "نصوص", R.drawable.ic_daf_clipboard),
+        StripTool("tasbih", "المسبحة", "مسبحة", R.drawable.ic_daf_tasbih),
+        StripTool("calc", "الحاسبة", "حاسبة", R.drawable.ic_daf_calc),
+        StripTool("scan", "الماسح", "ماسح", R.drawable.ic_daf_scan)
     )
 
+    /** ٥٫٥١: صفين — الصف الأول ٨ رموز (٠–٧) والصف التاني ٨ رموز (٨–١٥) = ١٦ أداة. */
     private val slotIds = intArrayOf(
         R.id.nt_slot0, R.id.nt_slot1, R.id.nt_slot2, R.id.nt_slot3, R.id.nt_slot4,
         R.id.nt_slot5, R.id.nt_slot6, R.id.nt_slot7, R.id.nt_slot8, R.id.nt_slot9,
-        R.id.nt_slot10, R.id.nt_slot11, R.id.nt_slot12
+        R.id.nt_slot10, R.id.nt_slot11, R.id.nt_slot12, R.id.nt_slot13, R.id.nt_slot14,
+        R.id.nt_slot15
     )
     private val iconIds = intArrayOf(
         R.id.nt_icon0, R.id.nt_icon1, R.id.nt_icon2, R.id.nt_icon3, R.id.nt_icon4,
         R.id.nt_icon5, R.id.nt_icon6, R.id.nt_icon7, R.id.nt_icon8, R.id.nt_icon9,
-        R.id.nt_icon10, R.id.nt_icon11, R.id.nt_icon12
+        R.id.nt_icon10, R.id.nt_icon11, R.id.nt_icon12, R.id.nt_icon13, R.id.nt_icon14,
+        R.id.nt_icon15
     )
     private val labelIds = intArrayOf(
         R.id.nt_label0, R.id.nt_label1, R.id.nt_label2, R.id.nt_label3, R.id.nt_label4,
         R.id.nt_label5, R.id.nt_label6, R.id.nt_label7, R.id.nt_label8, R.id.nt_label9,
-        R.id.nt_label10, R.id.nt_label11, R.id.nt_label12
+        R.id.nt_label10, R.id.nt_label11, R.id.nt_label12, R.id.nt_label13, R.id.nt_label14,
+        R.id.nt_label15
     )
 
     private fun prefs(ctx: Context) =
@@ -130,15 +137,26 @@ object ToolsNotify {
             .apply()
     }
 
-    /** الحد الأقصى: "5" / "7" / "10" / "all". */
+    /** الحد الأقصى: "5" / "7" / "8" / "10" / "all" (الكل = ١٦). */
     fun maxOption(ctx: Context): String {
         val v = prefs(ctx).getString("tools_strip_max", "all") ?: "all"
-        return if (v == "5" || v == "7" || v == "10") v else "all"
+        return if (v == "5" || v == "7" || v == "8" || v == "10") v else "all"
     }
 
     fun setMaxOption(ctx: Context, v: String) {
-        val m = if (v == "5" || v == "7" || v == "10") v else "all"
+        val m = if (v == "5" || v == "7" || v == "8" || v == "10") v else "all"
         prefs(ctx).edit().putString("tools_strip_max", m).apply()
+    }
+
+    /** ٥٫٥١: عدد الأزرار في الصف — 6 / 7 / 8 (افتراضي 8 = صفين ٨+٨ = ١٦ أداة). */
+    fun perRow(ctx: Context): Int {
+        val v = prefs(ctx).getString("tools_strip_per_row", "8") ?: "8"
+        return when (v) { "6" -> 6; "7" -> 7; else -> 8 }
+    }
+
+    fun setPerRow(ctx: Context, v: String) {
+        val m = if (v == "6" || v == "7") v else "8"
+        prefs(ctx).edit().putString("tools_strip_per_row", m).apply()
     }
 
     /** رموز بس من غير أسماء تحت الرموز (افتراضيًا مفتوح). */
@@ -154,11 +172,13 @@ object ToolsNotify {
         val limit = when (maxOption(ctx)) {
             "5" -> 5
             "7" -> 7
+            "8" -> 8
             "10" -> 10
             else -> MAX_SLOTS
         }
+        val rowLimit = perRow(ctx) * 2
         val h = hidden(ctx)
-        return ordered(ctx).filter { it.id !in h }.take(limit)
+        return ordered(ctx).filter { it.id !in h }.take(minOf(limit, rowLimit))
     }
 
     fun reset(ctx: Context) {
@@ -167,6 +187,7 @@ object ToolsNotify {
             .remove("tools_strip_hidden")
             .remove("tools_strip_max")
             .remove("tools_strip_icons_only")
+            .remove("tools_strip_per_row")
             .apply()
     }
 
@@ -180,7 +201,7 @@ object ToolsNotify {
             "إشعار الأدوات",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "شريط أدوات صغير ثابت: ملاحظة، تسجيل، تذكيرات، كاميرا، معرض، بحث، مفكرة، روابطي، قارئ PDF، ملاحظة سريعة — تختار منهم وترتّب"
+            description = "شريط أدوات صغير ثابت في صفين (٨+٨ = ١٦ أداة، أو ٧+٧، أو ٦+٦): ملاحظة، تسجيل، تذكيرات، كاميرا، معرض، بحث، مفكرة، روابطي، قارئ PDF، ملاحظة سريعة، حسابات، نصوص، مسبحة، حاسبة، ماسح — تختار منهم وترتّب"
             setShowBadge(false)
             enableVibration(false)
             setSound(null, null)
@@ -273,6 +294,17 @@ object ToolsNotify {
                 i.putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_TOOLS)
                 i.putExtra(MainActivity.EXTRA_SUBTAB, "clipboard")
             }
+            "tasbih" -> open(ctx, code) { i ->
+                i.putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_TASBIH)
+            }
+            "calc" -> open(ctx, code) { i ->
+                i.putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_TOOLS)
+                i.putExtra(MainActivity.EXTRA_SUBTAB, "calc")
+            }
+            "scan" -> open(ctx, code) { i ->
+                i.putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_TOOLS)
+                i.putExtra(MainActivity.EXTRA_SUBTAB, "scan")
+            }
             "quick_note" -> PendingIntent.getActivity(
                 ctx,
                 code,
@@ -287,10 +319,17 @@ object ToolsNotify {
     }
 
     private fun build(ctx: Context): Notification {
-        val views = RemoteViews(ctx.packageName, R.layout.notif_tools_icons)
+        val per = perRow(ctx)
+        val layoutId = when (per) {
+            6 -> R.layout.notif_tools_icons6
+            7 -> R.layout.notif_tools_icons7
+            else -> R.layout.notif_tools_icons
+        }
+        val views = RemoteViews(ctx.packageName, layoutId)
         val tools = visible(ctx)
         val onlyIcons = iconsOnly(ctx)
-        for (i in slotIds.indices) {
+        val slots = per * 2
+        for (i in 0 until slots) {
             val slot = slotIds[i]
             if (i < tools.size) {
                 val tool = tools[i]

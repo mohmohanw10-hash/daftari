@@ -28,6 +28,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextAlign
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
@@ -90,17 +93,38 @@ object Ink {
     const val PAPER_BLANK = "blank"
     const val PAPER_LINED = "lined"
 
-    fun paperOf(raw: String): String {
-        if (!raw.startsWith("P=")) return PAPER_BLANK
-        val cut = raw.indexOf('¶')
-        return if (cut > 2) raw.substring(2, cut) else PAPER_BLANK
+    /** ٥٫٥١: نسبة عرض/طول مساحة الرسم وقت الحفظ (تخزين المعاينة المقصوصة بشكل صحيح). */
+    const val ASPECT_DEFAULT = 0.5f
+
+    private fun headerOf(raw: String): Pair<Map<String, String>, String> {
+        val map = HashMap<String, String>()
+        var i = 0
+        while (i < raw.length) {
+            val rest = raw.substring(i)
+            val key = when {
+                rest.startsWith("P=") -> "P"
+                rest.startsWith("A=") -> "A"
+                else -> null
+            } ?: break
+            val cut = raw.indexOf('¶', i)
+            if (cut < 0) break
+            map[key] = raw.substring(i + 2, cut)
+            i = cut + 1
+        }
+        return map to raw.substring(i)
     }
 
-    private fun body(raw: String): String {
-        if (!raw.startsWith("P=")) return raw
-        val cut = raw.indexOf('¶')
-        return if (cut >= 0) raw.substring(cut + 1) else raw
+    fun paperOf(raw: String): String {
+        val h = headerOf(raw).first
+        return if (h["P"] == PAPER_LINED) PAPER_LINED else PAPER_BLANK
     }
+
+    fun aspectOf(raw: String): Float {
+        val v = headerOf(raw).first["A"]?.toFloatOrNull()
+        return if (v != null && v > 0.05f && v < 20f) v else ASPECT_DEFAULT
+    }
+
+    private fun body(raw: String): String = headerOf(raw).second
 
     fun parse(raw: String): List<InkStroke> {
         val text = body(raw)
@@ -128,7 +152,7 @@ object Ink {
         return out
     }
 
-    fun encode(strokes: List<InkStroke>, paper: String = PAPER_BLANK): String {
+    fun encode(strokes: List<InkStroke>, paper: String = PAPER_BLANK, aspect: Float = 0f): String {
         val parts = ArrayList<String>(strokes.size)
         for (s in strokes) {
             if (s.points.isEmpty()) continue
@@ -140,7 +164,8 @@ object Ink {
             parts.add(Integer.toHexString(s.color) + "~" + s.width + "~" + s.kind + ":" + pts)
         }
         val paperMark = if (paper == PAPER_LINED) "P=lined¶" else ""
-        return paperMark + parts.joinToString("|")
+        val aspectMark = if (aspect > 0.05f && aspect < 20f) String.format(Locale.US, "A=%.4f¶", aspect) else ""
+        return paperMark + aspectMark + parts.joinToString("|")
     }
 
     /** يحوّل الرسم لصورة PNG (للتصدير والمشاركة). */
@@ -205,6 +230,14 @@ fun DrawScope.drawLinedPaper(lineColor: Color = Color(0xFFB9C7D6), step: Float =
 
 /** بيرسم الخطوط جوه أي Canvas بـ Compose (لكل خط سمكه ونوعه) — بمنحنيات ناعمة. */
 fun DrawScope.drawInk(strokes: List<InkStroke>, widthPx: Float) {
+    drawInkMapped(strokes, widthPx) { Offset(it.x * size.width, it.y * size.height) }
+}
+
+private fun DrawScope.drawInkMapped(
+    strokes: List<InkStroke>,
+    widthPx: Float,
+    map: (Offset) -> Offset
+) {
     for (s in strokes) {
         if (s.points.isEmpty()) continue
         val mult = when (s.kind) { "marker" -> 1.9f; "highlighter" -> 2.8f; else -> 1f }
@@ -215,11 +248,11 @@ fun DrawScope.drawInk(strokes: List<InkStroke>, widthPx: Float) {
             drawCircle(
                 color = color,
                 radius = sw / 2f,
-                center = Offset(s.points[0].x * size.width, s.points[0].y * size.height)
+                center = map(s.points[0])
             )
             continue
         }
-        val pts = s.points.map { Offset(it.x * size.width, it.y * size.height) }
+        val pts = s.points.map { map(it) }
         if (pts.size == 2) {
             drawLine(color, pts[0], pts[1], strokeWidth = sw, cap = StrokeCap.Round)
             continue
@@ -237,11 +270,51 @@ fun DrawScope.drawInk(strokes: List<InkStroke>, widthPx: Float) {
     }
 }
 
+/**
+ * ٥٫٥١: معاينة السكتش مقصوصة على حدود الرسم نفسه (مع هامش صغير) بدل الصفحة كلها —
+ * فالكتابة تبان كبيرة ومقروءة جوه الملاحظة، مع الحفاظ على نسبة أبعاد الرسم.
+ */
+fun DrawScope.drawInkCropped(strokes: List<InkStroke>, widthPx: Float, aspect: Float = Ink.ASPECT_DEFAULT) {
+    if (strokes.isEmpty()) return
+    var minX = 1f
+    var minY = 1f
+    var maxX = 0f
+    var maxY = 0f
+    for (s in strokes) {
+        for (p in s.points) {
+            if (p.x < minX) minX = p.x
+            if (p.y < minY) minY = p.y
+            if (p.x > maxX) maxX = p.x
+            if (p.y > maxY) maxY = p.y
+        }
+    }
+    if (maxX < minX || maxY < minY) return
+    val a = if (aspect > 0.05f && aspect < 20f) aspect else Ink.ASPECT_DEFAULT
+    val padX = (maxX - minX).coerceAtLeast(0.02f) * 0.08f
+    val padY = (maxY - minY).coerceAtLeast(0.02f) * 0.08f
+    val x0 = (minX - padX).coerceAtLeast(0f)
+    val x1 = (maxX + padX).coerceAtMost(1f)
+    val y0 = (minY - padY).coerceAtLeast(0f)
+    val y1 = (maxY + padY).coerceAtMost(1f)
+    val cw = (x1 - x0) * a
+    val ch = (y1 - y0)
+    if (cw <= 0.0001f || ch <= 0.0001f) return
+    val scale = minOf(size.width / cw, size.height / ch)
+    if (!scale.isFinite() || scale <= 0f) return
+    val ox = (size.width - cw * scale) / 2f - x0 * a * scale
+    val oy = (size.height - ch * scale) / 2f - y0 * scale
+    val fullScale = minOf(size.width / a, size.height)
+    val zoom = if (fullScale > 0f) (scale / fullScale).coerceIn(1f, 40f) else 1f
+    val sw = (widthPx * (1f + (zoom - 1f) * 0.35f)).coerceIn(widthPx * 0.9f, widthPx * 2.5f)
+    drawInkMapped(strokes, sw) { Offset(it.x * a * scale + ox, it.y * scale + oy) }
+}
+
 /** مقطع «رسم بالقلم» جوه الملاحظة. */
 @Composable
 fun InkBlockView(block: Block, onEdit: () -> Unit, onRemove: () -> Unit) {
     val strokes = remember(block.inkData) { Ink.parse(block.inkData) }
     val lined = remember(block.inkData) { Ink.paperOf(block.inkData) == Ink.PAPER_LINED }
+    val aspect = remember(block.inkData) { Ink.aspectOf(block.inkData) }
     ElevatedCard(
         modifier = Modifier.padding(vertical = 4.dp),
         colors = CardDefaults.elevatedCardColors(
@@ -259,7 +332,7 @@ fun InkBlockView(block: Block, onEdit: () -> Unit, onRemove: () -> Unit) {
                         .background(Color.White, RoundedCornerShape(8.dp))
                 ) {
                     if (lined) drawLinedPaper()
-                    drawInk(strokes, 4f)
+                    drawInkCropped(strokes, 4f, aspect)
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -481,64 +554,112 @@ fun InkEditorDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> 
                 }
 
                 Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("الورقة:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (paper == Ink.PAPER_BLANK) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.clickable { paper = Ink.PAPER_BLANK }
-                    ) { Text("فاضية", fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) }
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (paper == Ink.PAPER_LINED) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.clickable { paper = Ink.PAPER_LINED }
-                    ) { Text("مسطرة", fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) }
-                }
-                Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("القلم:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val kinds = listOf("pen" to "قلم", "marker" to "ماركر", "highlighter" to "هايلايت")
-                    for ((k, label) in kinds) {
+                var openMenu by remember { mutableStateOf("") }
+                val penLabel = when (kind) { "marker" -> "ماركر"; "highlighter" -> "هايلايت"; else -> "قلم" }
+                val widthLabel = when (width) { 2f -> "رفيع"; 7f -> "سميك"; 11f -> "عريض"; else -> "وسط" }
+                val paperLabel = if (paper == Ink.PAPER_LINED) "مسطرة" else "فاضية"
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.weight(1f)) {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (kind == k) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.clickable { kind = k }
-                        ) { Text(label, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) }
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("السمك:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val widths = listOf(2f to "رفيع", 4f to "وسط", 7f to "سميك", 11f to "عريض")
-                    for ((wv, label) in widths) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (width == wv) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.clickable { width = wv }
-                        ) { Text(label, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) }
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (c in Ink.colors) {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color(c),
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clickable { color = c }
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth().clickable { openMenu = if (openMenu == "paper") "" else "paper" }
                         ) {
-                            Spacer(
-                                Modifier.border(
-                                    width = if (color == c) 3.dp else 1.dp,
-                                    color = if (color == c) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                    shape = CircleShape
-                                )
+                            Text(
+                                "الورقة: " + paperLabel,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp)
                             )
+                        }
+                        DropdownMenu(expanded = openMenu == "paper", onDismissRequest = { openMenu = "" }) {
+                            DropdownMenuItem(text = { Text((if (paper == Ink.PAPER_BLANK) "✓ " else "") + "فاضية") }, onClick = { paper = Ink.PAPER_BLANK; openMenu = "" })
+                            DropdownMenuItem(text = { Text((if (paper == Ink.PAPER_LINED) "✓ " else "") + "مسطرة") }, onClick = { paper = Ink.PAPER_LINED; openMenu = "" })
+                        }
+                    }
+                    Box(Modifier.weight(1f)) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth().clickable { openMenu = if (openMenu == "pen") "" else "pen" }
+                        ) {
+                            Text(
+                                "القلم: " + penLabel,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp)
+                            )
+                        }
+                        DropdownMenu(expanded = openMenu == "pen", onDismissRequest = { openMenu = "" }) {
+                            for ((k, label) in listOf("pen" to "قلم", "marker" to "ماركر", "highlighter" to "هايلايت")) {
+                                DropdownMenuItem(text = { Text((if (kind == k) "✓ " else "") + label) }, onClick = { kind = k; openMenu = "" })
+                            }
+                        }
+                    }
+                    Box(Modifier.weight(1f)) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth().clickable { openMenu = if (openMenu == "width") "" else "width" }
+                        ) {
+                            Text(
+                                "السمك: " + widthLabel,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp)
+                            )
+                        }
+                        DropdownMenu(expanded = openMenu == "width", onDismissRequest = { openMenu = "" }) {
+                            for ((wv, label) in listOf(2f to "رفيع", 4f to "وسط", 7f to "سميك", 11f to "عريض")) {
+                                DropdownMenuItem(text = { Text((if (width == wv) "✓ " else "") + label) }, onClick = { width = wv; openMenu = "" })
+                            }
+                        }
+                    }
+                    Box(Modifier.weight(1f)) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth().clickable { openMenu = if (openMenu == "color") "" else "color" }
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(Modifier.size(10.dp).background(Color(color), CircleShape))
+                                Spacer(Modifier.width(4.dp))
+                                Text("اللون", fontSize = 10.sp, maxLines = 1, textAlign = TextAlign.Center)
+                            }
+                        }
+                        DropdownMenu(expanded = openMenu == "color", onDismissRequest = { openMenu = "" }) {
+                            Row(
+                                Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                for (c in Ink.colors) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color(c),
+                                        modifier = Modifier.size(30.dp).clickable { color = c; openMenu = "" }
+                                    ) {
+                                        Spacer(
+                                            Modifier.border(
+                                                width = if (color == c) 3.dp else 0.dp,
+                                                color = if (color == c) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                                shape = CircleShape
+                                            )
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -553,7 +674,10 @@ fun InkEditorDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> 
                     }) { Text("امسح الكل") }
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = onDismiss) { Text("إلغاء") }
-                    TextButton(onClick = { onSave(Ink.encode(strokes, paper)) }) { Text("حفظ") }
+                    TextButton(onClick = {
+                        val asp = if (viewSize.width > 0 && viewSize.height > 0) viewSize.width.toFloat() / viewSize.height.toFloat() else 0f
+                        onSave(Ink.encode(strokes, paper, asp))
+                    }) { Text("حفظ") }
                 }
             }
         }

@@ -1388,6 +1388,11 @@ class DaftariKeyboardService : InputMethodService() {
         val tvKey = v as? TextView ?: return
         val raw = tvKey.text?.toString() ?: return
         val label = if (raw.contains('\n')) raw.substringAfterLast('\n') else raw
+        showKeyPreviewLabel(v, label)
+    }
+
+    /** ٥٫٥١: فقاعة المعاينة بنص محدد (مثلاً الرقم وقت الضغط المطوّل على حرف عليه رقم). */
+    private fun showKeyPreviewLabel(v: View, label: String) {
         if (label.isEmpty() || label.length > 2 || label == " ") return
         val ov = overlayLayer ?: return
         hideKeyPreview()
@@ -2496,6 +2501,7 @@ class DaftariKeyboardService : InputMethodService() {
         val hold = Runnable {
             if (options.size == 1) {
                 consumed = true
+                showKeyPreviewLabel(tv, options[0])
                 commitKey(options[0])
             } else {
                 popupShown = true
@@ -2781,7 +2787,7 @@ class DaftariKeyboardService : InputMethodService() {
 
     private fun renderPunct(area: LinearLayout, scale: Float, letterSp: Float, specialSp: Float) {
         val rows = listOf(
-            listOf("؟", "!", "،", "؛", ":", "-"),
+            listOf("؟", "?", "!", "،", "؛", ":", "-"),
             listOf("\"", "'", "…", "(", ")", "/"),
             listOf("٫", "٬", "°", "=", "+", "*")
         )
@@ -3984,9 +3990,9 @@ class DaftariKeyboardService : InputMethodService() {
         private val MATH_ROW: List<String> = listOf("+", "−", "×", "÷", "=", "√", "(", ")", "^")
 
         private val SYMBOL_ROWS: List<List<String>> = listOf(
-            listOf("~", "`", "|", "•", "π", "¶", "Δ"),
+            listOf("~", "`", "|", "•", "π", "¶", "؟"),
             listOf("£", "€", "$", "¥", "°", "{", "}", "\\"),
-            listOf("%", "©", "№", "[", "]", "<", ">", "§", "∞", "*"),
+            listOf("%", "©", "№", "[", "]", "<", ">", "?", "∞", "*"),
             listOf("،", ",", "_", ":", ";", "\"", "'", "!")
         )
 

@@ -19,6 +19,9 @@ import java.net.URL
 import java.nio.charset.Charset
 import java.util.UUID
 import java.util.zip.GZIPInputStream
+import java.util.zip.InflaterInputStream
+import java.nio.charset.CodingErrorAction
+import java.nio.ByteBuffer
 
 /** ٥٫٢٦: تظليل جوه وضع القراءة. */
 data class LinkHighlight(val start: Int, val end: Int, val color: String)
@@ -361,35 +364,69 @@ object LinkFetcher {
 
     private const val UA_CHROME =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    private const val UA_MOBILE =
+        "Mozilla/5.0 (Linux; Android 14; SM-A165F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
     private const val UA_GOOGLEBOT =
         "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
 
     fun fetch(url: String): Page? = fetchResult(url).page
 
-    /** 5.26.1: جلب أقوى: UA متصفح كامل + متابعة redirects بالكوكيز + بدائل لو الصفحة رفضت (جوجل بوت / AMP / medium JSON). */
+    /**
+     * ٥٫٥١: جلب أقوى للروابط — متصفح كامل للهيدر + متابعة redirects بالكوكيز + meta refresh،
+     * كشف صحيح للترميز (هيدر/BOM/meta/كشف تلقائي عربي)، gzip/deflate، بدائل (Googlebot/موبايل/AMP)،
+     * ثم وسطاء قراءة مجانيين بدون مفتاح (r.jina.ai ونسخ نصية و Wayback) — مع سقف زمني إجمالي.
+     */
     fun fetchResult(rawUrl: String): Result {
-        val first = attempt(rawUrl, UA_CHROME)
+        val url = rawUrl.trim()
+        if (url.isEmpty()) return Result(null, 0, "empty")
+        val deadline = System.currentTimeMillis() + 75_000L
+        fun timeLeft(): Boolean = System.currentTimeMillis() < deadline
+
+        val first = attempt(url, UA_CHROME, deadline)
         if (first.page != null && first.page.text.isNotBlank()) return first
         if (first.reason == "network") {
-            val jinaEarly = attemptReaderProxy(rawUrl)
-            if (jinaEarly.page != null && jinaEarly.page.text.isNotBlank()) return jinaEarly
+            if (timeLeft()) {
+                val jina = attemptReaderProxy(url)
+                if (jina.page != null && jina.page.text.isNotBlank()) return jina
+            }
+            if (timeLeft()) {
+                val chain = attemptProxyChain(url, deadline)
+                if (chain.page != null && chain.page.text.isNotBlank()) return chain
+            }
             return first
         }
         var best = first
-        val second = attempt(rawUrl, UA_GOOGLEBOT)
-        if (second.page != null && second.page.text.isNotBlank()) return second
-        if (second.code != 0 && best.code == 0) best = second
-        for (alt in altUrls(rawUrl)) {
-            val r3 = attempt(alt, UA_CHROME)
-            if (r3.page != null && r3.page.text.isNotBlank()) return r3
-            val r4 = attempt(alt, UA_GOOGLEBOT)
-            if (r4.page != null && r4.page.text.isNotBlank()) return r4
-            if (r3.code != 0 && best.code == 0) best = r3
+        if (timeLeft()) {
+            val second = attempt(url, UA_GOOGLEBOT, deadline)
+            if (second.page != null && second.page.text.isNotBlank()) return second
+            if (second.code != 0 && best.code == 0) best = second
         }
-        // 5.26.2: آخر حل: قارئ نص مجاني (r.jina.ai) بيرجّع الصفحة كنص مقروء من غير مفتاح.
-        val jina = attemptReaderProxy(rawUrl)
-        if (jina.page != null && jina.page.text.isNotBlank()) return jina
-        if (best.code == 0 && jina.code != 0) best = jina
+        if (timeLeft()) {
+            val mob = attempt(url, UA_MOBILE, deadline)
+            if (mob.page != null && mob.page.text.isNotBlank()) return mob
+            if (mob.code != 0 && best.code == 0) best = mob
+        }
+        for (alt in altUrls(url)) {
+            if (!timeLeft()) break
+            val r3 = attempt(alt, UA_CHROME, deadline)
+            if (r3.page != null && r3.page.text.isNotBlank()) return r3
+            if (timeLeft()) {
+                val r4 = attempt(alt, UA_GOOGLEBOT, deadline)
+                if (r4.page != null && r4.page.text.isNotBlank()) return r4
+                if (r3.code != 0 && best.code == 0) best = r3
+            }
+        }
+        // ٥٫٢٦٫٢ + ٥٫٥١: آخر حل: وسطاء قراءة مجانيين بدون مفتاح (r.jina.ai أولاً ثم نسخ HTML و Wayback).
+        if (timeLeft()) {
+            val jina = attemptReaderProxy(url)
+            if (jina.page != null && jina.page.text.isNotBlank()) return jina
+            if (best.code == 0 && jina.code != 0) best = jina
+        }
+        if (timeLeft()) {
+            val chain = attemptProxyChain(url, deadline)
+            if (chain.page != null && chain.page.text.isNotBlank()) return chain
+            if (best.code == 0 && chain.code != 0) best = chain
+        }
         return best
     }
 
@@ -405,38 +442,51 @@ object LinkFetcher {
             out.add(noQuery + "/amp")
         } else {
             if (!noQuery.lowercase().endsWith("/amp")) out.add(noQuery + "/amp")
+            if (host.contains("wikipedia.org") && !url.contains("?")) {
+                out.add("https://" + host + "/w/index.php?title=" +
+                    Uri.encode(url.substringAfter("/wiki/", "")) + "&action=raw")
+            }
         }
         return out.distinct().filter { it != url }
     }
 
-    private fun attempt(rawUrl: String, ua: String): Result {
+    private fun attempt(rawUrl: String, ua: String, deadline: Long = Long.MAX_VALUE): Result {
         var current = rawUrl
+        var prevUrl = rawUrl
         val cookies = ArrayList<String>()
+        val seen = HashSet<String>()
         var hops = 0
         var lastCode = 0
-        while (hops < 6) {
+        while (hops < 8) {
+            if (System.currentTimeMillis() >= deadline) return Result(null, lastCode, "network")
+            if (!seen.add(current)) return Result(null, lastCode, "http")
             var conn: HttpURLConnection? = null
             try {
                 val u = URL(current)
+                val mobile = ua == UA_MOBILE
                 conn = (u.openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 9000
+                    connectTimeout = 8000
                     readTimeout = 12000
                     instanceFollowRedirects = false
                     setRequestProperty("User-Agent", ua)
                     setRequestProperty(
                         "Accept",
-                        "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,application/json;q=0.8,*/*;q=0.7"
+                        "text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,image/avif,image/webp,*/*;q=0.7"
                     )
-                    setRequestProperty("Accept-Language", "en-US,en;q=0.9,ar;q=0.8")
-                    setRequestProperty("Accept-Encoding", "gzip")
+                    setRequestProperty("Accept-Language", "ar,en-US;q=0.9,en;q=0.8,fr;q=0.5")
+                    setRequestProperty("Accept-Encoding", "gzip, deflate")
                     setRequestProperty("Upgrade-Insecure-Requests", "1")
                     setRequestProperty("Sec-Fetch-Dest", "document")
                     setRequestProperty("Sec-Fetch-Mode", "navigate")
-                    setRequestProperty("Sec-Fetch-Site", "none")
+                    setRequestProperty("Sec-Fetch-Site", if (hops == 0) "none" else "same-origin")
                     setRequestProperty("Sec-Fetch-User", "?1")
                     setRequestProperty("Sec-GPC", "1")
+                    setRequestProperty("sec-ch-ua", "\"Chromium\";v=\"124\", \"Google Chrome\";v=\"124\", \"Not-A.Brand\";v=\"99\"")
+                    setRequestProperty("sec-ch-ua-mobile", if (mobile) "?1" else "?0")
+                    setRequestProperty("sec-ch-ua-platform", if (mobile) "\"Android\"" else "\"Windows\"")
                     setRequestProperty("Cache-Control", "no-cache")
                     setRequestProperty("Pragma", "no-cache")
+                    if (hops > 0 && prevUrl.isNotBlank()) setRequestProperty("Referer", prevUrl)
                     if (cookies.isNotEmpty()) setRequestProperty("Cookie", cookies.joinToString("; "))
                 }
                 val code = conn.responseCode
@@ -456,6 +506,7 @@ object LinkFetcher {
                     if (loc.isNullOrBlank()) return Result(null, code, "http")
                     val next = runCatching { URL(URL(current), loc).toString() }.getOrNull()
                         ?: return Result(null, code, "http")
+                    prevUrl = current
                     current = if (next.startsWith("http://")) "https://" + next.removePrefix("http://") else next
                     hops++
                     continue
@@ -466,25 +517,40 @@ object LinkFetcher {
                 if (code < 200 || code > 299) {
                     return Result(null, code, "http")
                 }
-                val enc = (conn.contentEncoding ?: "").lowercase()
-                val stream = conn.inputStream
-                val bytes = (if (enc.contains("gzip")) GZIPInputStream(stream) else stream)
-                    .use { readLimited(it, 2500000) }
+                val bytes = readBody(conn, 2500000)
                 if (bytes.isEmpty()) return Result(null, code, "empty")
                 val type = conn.contentType ?: ""
-                val charsetName = charsetFromHeader(type) ?: charsetFromMeta(String(bytes, Charsets.ISO_8859_1)) ?: "utf-8"
-                val cs = runCatching { Charset.forName(charsetName) }.getOrDefault(Charsets.UTF_8)
-                val raw = runCatching { String(bytes, cs) }.getOrElse { String(bytes, Charsets.UTF_8) }
+                val raw = decodeBody(bytes, type)
                 if (raw.isBlank()) return Result(null, code, "empty")
                 val trimmed = raw.trimStart()
-                val page = if (type.contains("text/plain", true)) {
-                    Page("", cleanText(raw).take(60000))
-                } else if (trimmed.startsWith("{") || trimmed.startsWith("])}")) {
-                    parseMediumJson(raw) ?: parse(raw)
-                } else {
-                    if (looksBlocked(raw)) return Result(null, code, "blocked")
-                    parse(raw)
+                if (type.contains("text/plain", true)) {
+                    val page = Page("", cleanText(raw).take(60000))
+                    if (page.text.isBlank()) return Result(null, code, "empty")
+                    return Result(page, code, "ok")
                 }
+                if (type.contains("json", true) || trimmed.startsWith("{") || trimmed.startsWith("])}")) {
+                    val mj = parseMediumJson(raw)
+                    if (mj != null && mj.text.isNotBlank()) return Result(mj, code, "ok")
+                    if (type.contains("json", true)) return Result(null, code, "empty")
+                }
+                // meta refresh redirect (صفحات كتير بتعمل تحويل بـ HTML مش 30x)
+                if (hops < 6) {
+                    val refresh = metaRefreshUrl(raw)
+                    if (!refresh.isNullOrBlank() && !refresh.startsWith("javascript:", true)) {
+                        val probe = parse(raw)
+                        if (probe.text.length < 250) {
+                            val next = runCatching { URL(URL(current), refresh).toString() }.getOrNull()
+                            if (next != null && !seen.contains(next)) {
+                                prevUrl = current
+                                current = if (next.startsWith("http://")) "https://" + next.removePrefix("http://") else next
+                                hops++
+                                continue
+                            }
+                        }
+                    }
+                }
+                if (looksBlocked(raw)) return Result(null, code, "blocked")
+                val page = parse(raw)
                 if (page.text.isBlank()) return Result(null, code, "empty")
                 return Result(page, code, "ok")
             } catch (e: Throwable) {
@@ -496,7 +562,7 @@ object LinkFetcher {
         return Result(null, lastCode, "http")
     }
 
-    /** 5.26.2: قارئ نص مجاني بالوكالة (r.jina.ai) — بيرجّع الصفحة نص نضيف، ومن غير مفتاح ولا حساب. */
+    /** ٥٫٢٦٫٢ + ٥٫٥١: قارئ نص مجاني بالوكالة (r.jina.ai) — بيرجّع الصفحة نص نضيف، ومن غير مفتاح ولا حساب. */
     private fun attemptReaderProxy(rawUrl: String): Result {
         var conn: HttpURLConnection? = null
         return try {
@@ -514,7 +580,7 @@ object LinkFetcher {
                 val reason = if (code == 401 || code == 403 || code == 429 || code == 451) "refused" else "http"
                 return Result(null, code, reason)
             }
-            val raw = conn.inputStream.use { readLimited(it, 1500000) }.toString(Charsets.UTF_8)
+            val raw = conn.inputStream.use { readLimited(it, 2000000) }.toString(Charsets.UTF_8)
             val page = parseReaderProxy(raw, rawUrl)
             if (page != null && page.text.isNotBlank()) Result(page, code, "ok") else Result(null, code, "empty")
         } catch (e: Throwable) {
@@ -522,6 +588,138 @@ object LinkFetcher {
         } finally {
             runCatching { conn?.disconnect() }
         }
+    }
+
+    /** ٥٫٥١: وسطاء مجانيين بدون مفتاح كآخر حل — نسخ HTML كنص/بروكسي ثم أرشيف Wayback. */
+    private fun attemptProxyChain(rawUrl: String, deadline: Long): Result {
+        var best = Result(null, 0, "empty")
+        val enc = Uri.encode(rawUrl)
+        val proxies = listOf(
+            "https://api.allorigins.win/raw?url=" + enc,
+            "https://api.codetabs.com/v1/proxy?quest=" + enc,
+            "https://www.textise.net/showText.aspx?strURL=" + enc
+        )
+        for (p in proxies) {
+            if (System.currentTimeMillis() >= deadline) break
+            val r = attempt(p, UA_CHROME, deadline)
+            if (r.page != null && r.page.text.isNotBlank()) return r
+            if (best.code == 0 && r.code != 0) best = r
+        }
+        if (System.currentTimeMillis() < deadline) {
+            val wb = attemptWayback(rawUrl, deadline)
+            if (wb.page != null && wb.page.text.isNotBlank()) return wb
+            if (best.code == 0 && wb.code != 0) best = wb
+        }
+        return best
+    }
+
+    private fun attemptWayback(rawUrl: String, deadline: Long): Result {
+        var conn: HttpURLConnection? = null
+        return try {
+            val api = URL("https://archive.org/wayback/available?url=" + Uri.encode(rawUrl))
+            conn = (api.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 10000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", UA_CHROME)
+                setRequestProperty("Accept", "application/json")
+            }
+            val code = conn.responseCode
+            if (code !in 200..299) return Result(null, code, "http")
+            val raw = conn.inputStream.use { readLimited(it, 200000) }.toString(Charsets.UTF_8)
+            val snap = runCatching {
+                JSONObject(raw).optJSONObject("archived_snapshots")
+                    ?.optJSONObject("closest")?.optString("url", "")
+            }.getOrNull().orEmpty()
+            if (snap.isBlank()) return Result(null, 0, "empty")
+            runCatching { conn?.disconnect() }
+            conn = null
+            val target = snap.replaceFirst(Regex("(/web/\\d+)(/http)"), "\$1id_\$2")
+            return attempt(target, UA_CHROME, deadline)
+        } catch (e: Throwable) {
+            Result(null, 0, "network")
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
+    }
+
+    private fun readBody(conn: HttpURLConnection, max: Int): ByteArray {
+        val enc = (conn.contentEncoding ?: "").lowercase()
+        val rawIn = conn.inputStream
+        val stream: InputStream = when {
+            enc.contains("gzip") -> GZIPInputStream(rawIn)
+            enc.contains("deflate") -> InflaterInputStream(rawIn)
+            else -> rawIn
+        }
+        return stream.use { readLimited(it, max) }
+    }
+
+    private fun decodeBody(bytes: ByteArray, headerType: String): String {
+        val head = String(bytes, 0, minOf(bytes.size, 8192), Charsets.ISO_8859_1)
+        val name = charsetFromHeader(headerType) ?: charsetFromBom(bytes) ?: charsetFromMeta(head)
+        if (name != null) {
+            val cs = runCatching { Charset.forName(normalizeCharset(name)) }.getOrNull()
+            if (cs != null) {
+                strictDecode(bytes, cs)?.let { return it }
+            }
+        }
+        strictDecode(bytes, Charsets.UTF_8)?.let { return it }
+        val ar = if (looksArabicBytes(bytes)) runCatching { Charset.forName("windows-1256") }.getOrNull() else null
+        return try {
+            String(bytes, ar ?: Charsets.ISO_8859_1)
+        } catch (e: Throwable) {
+            String(bytes, Charsets.UTF_8)
+        }
+    }
+
+    private fun strictDecode(bytes: ByteArray, cs: Charset): String? {
+        return try {
+            val dec = cs.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+            dec.decode(ByteBuffer.wrap(bytes)).toString()
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
+    private fun charsetFromBom(bytes: ByteArray): String? {
+        if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) return "utf-8"
+        if (bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) return "utf-16be"
+        if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) return "utf-16le"
+        return null
+    }
+
+    private fun normalizeCharset(name: String): String {
+        val n = name.trim().lowercase()
+        return when (n) {
+            "utf8" -> "utf-8"
+            "iso-8859-6", "iso8859-6", "arabic" -> "ISO-8859-6"
+            "cp1256" -> "windows-1256"
+            "latin1" -> "ISO-8859-1"
+            else -> n
+        }
+    }
+
+    private fun looksArabicBytes(bytes: ByteArray): Boolean {
+        var ar = 0
+        var total = 0
+        for (i in 0 until minOf(bytes.size, 8192)) {
+            val b = bytes[i].toInt() and 0xFF
+            if (b >= 0x80) {
+                total++
+                if (b in 0xC7..0xFE) ar++
+            }
+        }
+        return total > 8 && ar > total * 0.5
+    }
+
+    private fun metaRefreshUrl(html: String): String? {
+        val tag = Regex("(?is)<meta[^>]+http-equiv\\s*=\\s*[\"']?refresh[\"']?[^>]*>").find(html)?.value ?: return null
+        val content = Regex("(?is)content\\s*=\\s*(\"([^\"]*)\"|'([^']*)')").find(tag)
+        val c = content?.groupValues?.get(2).orEmpty().ifBlank { content?.groupValues?.get(3).orEmpty() }
+        if (c.isBlank()) return null
+        return Regex("(?i)url\\s*=\\s*['\"]?([^'\"\\s>]+)").find(c)?.groupValues?.get(1)?.trim()
     }
 
     private fun parseReaderProxy(raw: String, sourceUrl: String): Page? {
@@ -560,9 +758,15 @@ object LinkFetcher {
         val h = html.lowercase()
         return h.contains("just a moment") ||
             h.contains("cf-chl") ||
+            h.contains("cf-browser-verification") ||
             h.contains("attention required! | cloudflare") ||
             h.contains("enable javascript and cookies to continue") ||
-            h.contains("checking your browser before accessing")
+            h.contains("please enable javascript and cookies") ||
+            h.contains("checking your browser before accessing") ||
+            h.contains("verify you are human") ||
+            h.contains("ddos-guard") ||
+            h.contains("px-captcha") ||
+            (h.contains("<title>access denied") || h.contains("<title>403 forbidden"))
     }
 
     private fun parseMediumJson(raw: String): Page? {
@@ -627,27 +831,89 @@ object LinkFetcher {
         return m.groupValues[1]
     }
 
+    private fun metaDescription(html: String): String? {
+        val m = Regex("(?is)<meta[^>]+(?:name|property)\\s*=\\s*[\"'](?:description|og:description|twitter:description)[\"'][^>]*>").find(html)
+            ?: Regex("(?is)<meta[^>]+content\\s*=\\s*[\"'][^\"']+[\"'][^>]*(?:name|property)\\s*=\\s*[\"'](?:description|og:description)[\"'][^>]*>").find(html)
+            ?: return null
+        val content = Regex("(?is)content\\s*=\\s*(\"([^\"]*)\"|'([^']*)')").find(m.value)
+        val c = content?.groupValues?.get(2).orEmpty().ifBlank { content?.groupValues?.get(3).orEmpty() }
+        return cleanText(c).takeIf { it.isNotBlank() }
+    }
+
+    private fun jsonLdBody(html: String): String? {
+        if (!html.contains("ld+json")) return null
+        var best = ""
+        val re = Regex("(?is)<script[^>]+type\\s*=\\s*[\"']application/ld\\+json[\"'][^>]*>(.*?)</script\\s*>")
+        for (m in re.findAll(html)) {
+            val txt = m.groupValues[1].trim()
+            if (txt.isEmpty()) continue
+            val json = runCatching { if (txt.startsWith("[")) JSONArray(txt) else JSONObject(txt) }.getOrNull() ?: continue
+            val body = findLongField(json, "articleBody") ?: findLongField(json, "description") ?: continue
+            if (body.length > best.length) best = body
+        }
+        return best.takeIf { it.isNotBlank() }
+    }
+
+    private fun findLongField(o: Any?, key: String): String? {
+        when (o) {
+            is JSONObject -> {
+                val v = o.optString(key, "")
+                if (v.length >= 120) return v
+                val ks = o.keys()
+                while (ks.hasNext()) {
+                    val k = ks.next()
+                    if (k == key) continue
+                    val r = findLongField(o.opt(k), key)
+                    if (r != null) return r
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until o.length()) {
+                    val r = findLongField(o.opt(i), key)
+                    if (r != null) return r
+                }
+            }
+        }
+        return null
+    }
+
     fun parse(html: String): Page {
         val title = runCatching { titleOf(html) }.getOrDefault("")
         var s = html
         s = s.replace(Regex("(?is)<!--.*?-->"), " ")
+        s = s.replace(Regex("(?is)<head\\b[^>]*>.*?</head\\s*>"), " ")
         s = s.replace(
-            Regex("(?is)<(script|style|noscript|svg|template|iframe|canvas|object|embed|form|button|select|textarea)\\b[^>]*>.*?</\\1\\s*>"),
+            Regex("(?is)<(script|style|noscript|svg|template|iframe|canvas|object|embed|form|button|select|textarea|dialog)\\b[^>]*>.*?</\\1\\s*>"),
             " "
         )
         s = s.replace(Regex("(?is)<(nav|aside|footer)\\b[^>]*>.*?</\\1\\s*>"), " ")
         val articles = Regex("(?is)<article\\b[^>]*>(.*?)</article\\s*>")
             .findAll(s).map { it.groupValues[1] }.toList()
         val artText = articles.maxByOrNull { it.length }?.let { blocksOf(it) }.orEmpty()
+        val mainEl = Regex("(?is)<main\\b[^>]*>(.*?)</main\\s*>")
+            .findAll(s).maxByOrNull { it.value.length }?.groupValues?.get(1)
+        val mainElText = mainEl?.let { blocksOf(it) }.orEmpty()
         val body = Regex("(?is)<body\\b[^>]*>(.*?)</body\\s*>").find(s)?.groupValues?.get(1) ?: s
         val mainText = blocksOf(body)
-        val text = when {
+        var text = when {
             artText.length >= 250 -> artText
+            mainElText.length >= 200 -> mainElText
             mainText.length >= 80 -> mainText
             artText.isNotBlank() -> artText
+            mainElText.isNotBlank() -> mainElText
             else -> fallbackText(body)
         }
-        return Page(title, text.take(60000))
+        if (text.length < 400) {
+            val ld = jsonLdBody(html)?.let { cleanText(it) }
+            if (!ld.isNullOrBlank() && ld.length > text.length) text = ld
+        }
+        if (text.length < 80) {
+            val desc = metaDescription(html)
+            if (!desc.isNullOrBlank()) {
+                text = if (text.isBlank()) desc else text + "\n\n" + desc
+            }
+        }
+        return Page(title, text.trim().take(60000))
     }
 
     private fun titleOf(html: String): String {
@@ -671,10 +937,12 @@ object LinkFetcher {
 
     private fun blocksOf(fragment: String): String {
         val out = ArrayList<String>()
-        val re = Regex("(?is)<(p|h[1-4]|li|blockquote)\\b[^>]*>(.*?)</\\1\\s*>")
+        val re = Regex("(?is)<(p|h[1-6]|li|blockquote|pre)\\b[^>]*>(.*?)</\\1\\s*>")
         for (m in re.findAll(fragment)) {
+            val tag = m.groupValues[1].lowercase()
             val t = cleanInline(m.groupValues[2])
-            if (t.length >= 20) out.add(t)
+            val minLen = if (tag.startsWith("h") || tag == "li") 3 else 15
+            if (t.length >= minLen) out.add(t)
         }
         var joined = out.joinToString("\n\n")
         if (joined.length < 80) {
@@ -690,7 +958,7 @@ object LinkFetcher {
         val lines = ArrayList<String>()
         for (raw in broken.split('\n')) {
             val t = cleanInline(raw)
-            if (t.length >= 20) lines.add(t)
+            if (t.length >= 8) lines.add(t)
         }
         return lines.joinToString("\n\n").trim()
     }
@@ -729,6 +997,8 @@ object LinkFetcher {
             .replace("&times;", "×")
             .replace("&middot;", "·")
             .replace("&bull;", "•")
+            .replace("&rlm;", "")
+            .replace("&lrm;", "")
         r = Regex("&#x([0-9a-fA-F]+);").replace(r) { m ->
             val cp = m.groupValues[1].toIntOrNull(16)
             if (cp != null && cp in 1..0x10FFFF) String(Character.toChars(cp)) else " "

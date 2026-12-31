@@ -56,6 +56,7 @@ internal fun v531TargetHint(n: Int): String = when (n) {
 @Composable
 fun PostPrayerCardsPage(
     counts: List<Int>,
+    list: List<Dhikr> = postPrayerList,
     cycles: Int,
     autoNext: Boolean,
     onTap: (Int) -> Unit,
@@ -65,8 +66,8 @@ fun PostPrayerCardsPage(
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val total = postPrayerList.size
-    val doneCount = postPrayerList.indices.count { i -> counts.getOrElse(i) { 1 } <= 0 }
+    val total = list.size
+    val doneCount = list.indices.count { i -> counts.getOrElse(i) { 1 } <= 0 }
     val allDone = total > 0 && doneCount >= total
 
     Column(Modifier.fillMaxSize()) {
@@ -137,7 +138,7 @@ fun PostPrayerCardsPage(
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            itemsIndexed(postPrayerList) { i, item ->
+            itemsIndexed(list) { i, item ->
                 val goal = item.target.coerceAtLeast(1)
                 val rem = counts.getOrElse(i) { goal }.coerceIn(0, goal)
                 val done = rem <= 0
@@ -148,13 +149,13 @@ fun PostPrayerCardsPage(
                             onClick = {
                                 if (!done) {
                                     onTap(i)
-                                    if (rem == 1 && autoNext && i + 1 < postPrayerList.size) {
+                                    if (rem == 1 && autoNext && i + 1 < list.size) {
                                         scope.launch { listState.animateScrollToItem(i + 1) }
                                     }
                                 }
                             },
                             onLongClick = {
-                                if (i + 1 < postPrayerList.size) {
+                                if (i + 1 < list.size) {
                                     ToastCompat.show(context, "تعدّيت للذكر اللي بعده")
                                     scope.launch { listState.animateScrollToItem(i + 1) }
                                 }
@@ -181,6 +182,16 @@ fun PostPrayerCardsPage(
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(6.dp))
+                        if (i >= list.size - 3) {
+                            Text(
+                                "تُقرأ ثلاث مرات بعد صلاة الفجر والمغرب",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(Modifier.height(2.dp))
+                        }
                         Text(
                             v531TargetHint(goal),
                             style = MaterialTheme.typography.labelMedium,
@@ -229,8 +240,10 @@ fun PostPrayerCardsPage(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "الترتيب: استغفار ٣، «اللهم أنت السلام» مرة، سبحان الله ٣٣، الحمد لله ٣٣، الله أكبر ٣٤، " +
-                        "«لا إله إلا الله وحده…» مرة، وآية الكرسي مرة.",
+                    "الترتيب: استغفار ٣، «اللهم أنت السلام» مرة، «لا إله إلا الله وحده لا شريك له» مرة، " +
+                        "سبحان الله ٣٣، الحمد لله ٣٣، الله أكبر ٣٤، «لا إله إلا الله وحده لا شريك له» مرة، " +
+                        "وآية الكرسي مرة، ثم «قل هو الله أحد» و«قل أعوذ برب الفلق» و«قل أعوذ برب الناس» " +
+                        "(مرة، وثلاثًا بعد الفجر والمغرب).",
                     style = MaterialTheme.typography.labelSmall,
                     textAlign = TextAlign.Center,
                     modifier = Modifier

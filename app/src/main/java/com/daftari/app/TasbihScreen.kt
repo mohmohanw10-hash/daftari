@@ -1,6 +1,7 @@
 package com.daftari.app
 
 import android.content.Context
+import java.util.Calendar
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +55,7 @@ private val adhkarList = listOf(
 internal val postPrayerList = listOf(
     Dhikr("أستغفر الله", 3),
     Dhikr("اللهم أنت السلام ومنك السلام، تباركت يا ذا الجلال والإكرام", 1),
+    Dhikr("لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير", 1),
     Dhikr("سبحان الله", 33),
     Dhikr("الحمد لله", 33),
     Dhikr("الله أكبر", 34),
@@ -64,8 +66,26 @@ internal val postPrayerList = listOf(
             "يَعْلَمُ مَا بَيْنَ أَيْدِيهِمْ وَمَا خَلْفَهُمْ، وَلَا يُحِيطُونَ بِشَيْءٍ مِنْ عِلْمِهِ إِلَّا بِمَا شَاءَ، " +
             "وَسِعَ كُرْسِيُّهُ السَّمَاوَاتِ وَالْأَرْضَ، وَلَا يَئُودُهُ حِفْظُهُمَا، وَهُوَ الْعَلِيُّ الْعَظِيمُ",
         1
-    )
+    ),
+    Dhikr("قل هو الله أحد", 1),
+    Dhikr("قل أعوذ برب الفلق", 1),
+    Dhikr("قل أعوذ برب الناس", 1)
 )
+
+/**
+ * ٥٫٥١: «قل هو الله أحد» و«الفلق» و«الناس» تُقرأ ثلاث مرات بعد صلاة الفجر والمغرب،
+ * ومرة واحدة في غيرها — بنفس مواقيت دفتري (PrayerTimes).
+ */
+internal fun postPrayerListFor(nowMinutes: Int, times: PrayerTimes.Times?): List<Dhikr> {
+    val triple = times != null && (
+        (nowMinutes >= times.fajr && nowMinutes <= times.fajr + 150) ||
+            (nowMinutes >= times.maghrib && nowMinutes <= times.maghrib + 150)
+        )
+    if (!triple) return postPrayerList
+    return postPrayerList.mapIndexed { i, d ->
+        if (i >= postPrayerList.size - 3) d.copy(target = 3) else d
+    }
+}
 
 /** ذكر احتياطي لو القائمة فاضية لأي سبب — عشان الشاشة ما تقعش أبدًا. */
 internal val fallbackDhikr = Dhikr("سبحان الله", 33)
@@ -103,7 +123,20 @@ fun TasbihTab() {
     }
 
     val maxDhikr = (adhkarList.size - 1).coerceAtLeast(0)
-    val maxStep = (postPrayerList.size - 1).coerceAtLeast(0)
+    val postList = remember {
+        val times = runCatching {
+            PrayerTimes.compute(
+                settings.lat.toDouble(),
+                settings.lng.toDouble(),
+                settings.tzHours.toDouble(),
+                PrayerTimes.method(settings.prayerMethod)
+            )
+        }.getOrNull()
+        val cal = Calendar.getInstance()
+        val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        postPrayerListFor(nowMin, times)
+    }
+    val maxStep = (postList.size - 1).coerceAtLeast(0)
 
     var mode by remember { mutableStateOf(if (pStr("mode", "free") == "post") "post" else "free") }
     var dhikrIndex by remember { mutableIntStateOf(pInt("dhikr", 0).coerceIn(0, maxDhikr)) }
@@ -114,7 +147,7 @@ fun TasbihTab() {
     var stepCount by remember { mutableIntStateOf(pInt("step_count", 0).coerceIn(0, 100_000)) }
     // ٥٫٣١: عدّادات «أذكار بعد الصلاة» (المتبقي لكل ذكر) — محفوظة زي باقي عدّادات المسبحة
     var postCounts by remember {
-        mutableStateOf(v531ParsePostCounts(pStr("post_counts", ""), postPrayerList))
+        mutableStateOf(v531ParsePostCounts(pStr("post_counts", ""), postList))
     }
 
     fun persist() {
@@ -142,6 +175,7 @@ fun TasbihTab() {
     } else if (mode == "post") {
         PostPrayerCardsPage(
             counts = postCounts,
+            list = postList,
             cycles = cycles,
             autoNext = settings.adhkarAutoNext,
             onTap = { i ->
@@ -164,7 +198,7 @@ fun TasbihTab() {
             },
             onReset = {
                 settings.click()
-                postCounts = postPrayerList.map { it.target.coerceAtLeast(1) }
+                postCounts = postList.map { it.target.coerceAtLeast(1) }
                 persist()
             },
             onBack = {

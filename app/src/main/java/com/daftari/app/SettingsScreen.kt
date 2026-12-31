@@ -84,6 +84,7 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
     var stripTools by remember { mutableStateOf(ToolsNotify.ordered(context)) }
     var stripHidden by remember { mutableStateOf(ToolsNotify.hidden(context)) }
     var stripMax by remember { mutableStateOf(ToolsNotify.maxOption(context)) }
+    var stripPerRow by remember { mutableStateOf(ToolsNotify.perRow(context)) }
     var stripIconsOnly by remember { mutableStateOf(ToolsNotify.iconsOnly(context)) }
     var plShowUnit by remember { mutableStateOf(PricePrefs.showUnit(context)) }
     var plShowCat by remember { mutableStateOf(PricePrefs.showCategory(context)) }
@@ -1429,12 +1430,31 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
                     "إشعار صغير ثابت من غير صوت، واختيارك محفوظ وبيتعاد بعد إعادة التشغيل وبعد تحديث التطبيق.",
                 style = MaterialTheme.typography.labelSmall
             )
+            Text("عدد الأزرار في الصف:", style = MaterialTheme.typography.labelMedium)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val perRowOpts = listOf("6" to "٦ (٦+٦)", "7" to "٧ (٧+٧)", "8" to "٨ (٨+٨)")
+                for ((id, label) in perRowOpts) {
+                    FilterChip(
+                        selected = stripPerRow == id.toInt(),
+                        onClick = {
+                            settings.click()
+                            stripPerRow = id.toInt()
+                            ToolsNotify.setPerRow(context, id)
+                            ToolsNotify.applyIfOn(context)
+                        },
+                        label = { Text(label) }
+                    )
+                }
+            }
             Text("الحد الأقصى للرموز الظاهرة:", style = MaterialTheme.typography.labelMedium)
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                val maxOpts = listOf("5" to "٥", "7" to "٧", "10" to "١٠", "all" to "الكل")
+                val maxOpts = listOf("5" to "٥", "7" to "٧", "8" to "٨ (صف)", "10" to "١٠", "all" to "الكل ١٦")
                 for ((id, label) in maxOpts) {
                     FilterChip(
                         selected = stripMax == id,
@@ -1491,13 +1511,14 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
                     stripTools = ToolsNotify.ordered(context)
                     stripHidden = ToolsNotify.hidden(context)
                     stripMax = ToolsNotify.maxOption(context)
+                    stripPerRow = ToolsNotify.perRow(context)
                     stripIconsOnly = ToolsNotify.iconsOnly(context)
                     ToolsNotify.applyIfOn(context)
                     ToastCompat.show(context, "رجع الافتراضي")
                 }) { Text("رجّع الافتراضي") }
             }
             Text(
-                "الافتراضي: كل الأدوات بالترتيب (ملاحظة، تسجيل، قائمة التسجيلات، تذكيرات، كاميرا، معرض، بحث، مفكرة، روابطي، قارئ PDF، ملاحظة سريعة، الحسابات) برموز بس — أي تغيير بيتطبق على الشريط في الحال.",
+                "الافتراضي: كل الأدوات بالترتيب في صفين (٨ فوق + ٨ تحت = ١٦): ملاحظة، تسجيل، قائمة التسجيلات، تذكيرات، كاميرا، معرض، بحث، مفكرة | روابطي، قارئ PDF، ملاحظة سريعة، الحسابات، حافظة النصوص، المسبحة، الحاسبة، الماسح — برموز بس، وأي تغيير (ترتيب/إخفاء/حد أقصى) بيتطبق على الشريط في الحال.",
                 style = MaterialTheme.typography.labelSmall
             )
         }
@@ -2961,6 +2982,18 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
             )
         }
 
+        // ------------------------------------------------ ٥٫٥١: الجديد
+        SettingsCard(query = q, title = "٥٫٥١: الجديد") {
+            Text(
+                    "• السكتش: صفوف الإعدادات اللي تحت (الورقة/القلم/السمك/الألوان) اتلمّت في صف واحد فيه ٤ أزرار — الورقة، القلم، السمك، اللون — كل زر يفتح قايمة صغيرة بنفس الاختيارات، وكل المساحة الباقية للرسم (ملء الشاشة تقريبًا). ومعاينة السكتش في الملاحظة بقت على حدود الرسم نفسه (crop بهامش صغير) فالكتابة تبان كبيرة ومقروءة.\n" +
+                    "• الكيبورد: «?» اتضاف مع «؟» في قايمة الضغط المطوّل على زر النقطة، وفي صفحة الرموز اتشالوا «Δ» و«§» وحلّ محلهم «؟» و«?». والضغط المطوّل على حرف من الصف العلوي بيعرض الرقم في فقاعة المعاينة (تأكيد بصري للرقم اللي بيتكتب).\n" +
+                    "• قارئ الروابط: جلب أقوى — هيدر متصفح كامل، redirects بالكوكيز و meta refresh، gzip/deflate، كشف ترميز أقوى (هيدر/BOM/meta/كشف UTF-8 وعربي windows-1256)، بدائل Googlebot/موبايل/AMP، ثم وسطاء قراءة مجانيين بدون مفتاح (r.jina.ai، نسخ HTML، Wayback) بسقف زمني، واستخراج نص أنضف (article/main + JSON-LD + وصف الصفحة).\n" +
+                    "• أذكار بعد الصلاة: بقت ١١ ذكر — اتضاف «لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير» بعد «اللهم أنت السلام» وقبل سبحان الله، و«قل هو الله أحد» و«قل أعوذ برب الفلق» و«قل أعوذ برب الناس» بعد آية الكرسي (مرة، وثلاثًا بعد الفجر والمغرب).\n" +
+                    "• شريط أدوات دفتري في الإشعارات بقى صفين: الصف الأول ٨ أيقونات والصف التاني ٨ أيقونات كمان (١٦ أداة) — اتضافوا المسبحة والحاسبة والماسح، وفيه إعداد جديد «عدد الأزرار في الصف» (٦ / ٧ / ٨ — افتراضي ٨): ٨ = ٨+٨ (١٦ أداة)، ٧ = ٧+٧ (١٤)، ٦ = ٦+٦ (١٢)، مع تغيير الأدوات المعروضة وترتيبها والحد الأقصى زي ما هم من الإعدادات (شريط الأدوات في الإشعارات).",
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+
         // ------------------------------------------------ ٥٫٥٠: الجديد
         SettingsCard(query = q, title = "٥٫٥٠: الجديد") {
             Text(
@@ -3712,7 +3745,7 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
 
         SettingsCard(query = q, title = "عن دفتري") {
             Text(
-                "دفتري ٥٫٥٠ — محرر ملاحظات ومسجل صوتي وأدوات ومسبحة ومواقيت صلاة وأذان وقبلة وماسح مستندات وكيبورد دفتري، كله على جهازك من غير إنترنت.",
+                "دفتري ٥٫٥١ — محرر ملاحظات ومسجل صوتي وأدوات ومسبحة ومواقيت صلاة وأذان وقبلة وماسح مستندات وكيبورد دفتري، كله على جهازك من غير إنترنت.",
                 style = MaterialTheme.typography.bodySmall
             )
             Spacer(Modifier.height(4.dp))
@@ -3871,6 +3904,7 @@ private val settingsKeywords = mapOf(
     "٥٫٤٦: الجديد" to "٥٫٤٦ جديد كيبورد لوحة مفاتيح ٤ صفوف حروف ذ إيموجي أسهم مؤشر منسوخات تصحيح إملاء صوت اهتزاز مسافة الوضع السابق اختيار الكيبورد",
     "٥٫٤٧: الجديد" to "٥٫٤٧ جديد حافظة النصوص صفحة مضغوطة نافذة التعديل أكبر اتجاه النص فقاعة تبديل أشكال الحروف أرقام خلف الصف العلوي الفاصلة زر الإيموجي الكتابة بالصوت إلحاق مسافة المثبتة كيبورد دفتري",
     "٥٫٤٨: الجديد" to "٥٫٤٨ جديد كيبورد دفتري كتابة بالصوت أونلاين جوجل أوفلاين فوسك Vosk موديل كبير صغير موديلات الصوت سلوك زر المسح زر المسح ⌫ مسح كلمة ضغطتين حرف صوت الأزرار نقرة طقطقة فقاعة الحرف أرقام فوق الحرف المسافة سحب تبديل اللغة Caps Lock ⇧ قايمة الأشكال فوق المفتاح دقة",
+    "٥٫٥١: الجديد" to "٥٫٥١ جديد شريط الأدوات الإشعار صفين ١٦ أداة ٨+٨ ٧+٧ ٦+٦ عدد الأزرار في الصف مسبحة حاسبة ماسح تخصيص سكتش رسم ٤ أزرار ورقة قلم سمك لون معاينة الملاحظة مقصوصة حدود الرسم كيبورد علامة استفهام ؟ ? صفحة الرموز Δ § الضغط المطوّل فقاعة الرقم قارئ الروابط جلب صفحات الويب ترميز charset redirect r.jina.ai wayback أذكار بعد الصلاة قل هو الله أحد الفلق الناس ثلاث مرات الفجر المغرب لا إله إلا الله وحده",
     "٥٫٥٠: الجديد" to "٥٫٥٠ جديد انهيار المحرر OffsetMapping تكرار الكتابة بالصوت محرر الملاحظة فتح ملف Word docx وورد عناوين عريض مائل قائمة جدول صفوف صور استيراد ملاحظة جديدة زر المسح ⌫ حرف حرف كلمة كلمة وقت الصوت تلقائي سلوك زر المسح",
     "٥٫٤٩: الجديد" to "٥٫٤٩ جديد كيبورد دفتري قايمة البدائل فوق المفتاح سحب البدائل أرقام الصف العلوي صوت الأزرار تراجع إعادة صوت مايك ↶ ↷ تكبير الكيبورد سحب شريط الأدوات مقبض صفحة الرموز العمليات الحسابية ملاحظات مضغوطة بحث عدسة ترتيب فلترة فئات مجلدات ألوان وسوم السكتش ملء الشاشة ويدجت ٦×٢ اثنا عشر رمز اختصارات الأيقونة البحث الموحد المهام مفكرة اليوم التذكيرات تذكرياتي تذكيري أوفلاين Vosk تصحيح آمن",
     "عن دفتري" to "إصدار نسخة عن معلومات عن"

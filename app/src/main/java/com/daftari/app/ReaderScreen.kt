@@ -407,13 +407,14 @@ fun ReaderScreenLegacy(doc: Doc, onClose: () -> Unit, initialQuery: String? = nu
                             is R537Chunk.Draw -> {
                                 val block = ch.block
                                 val strokes = remember(block.inkData) { Ink.parse(block.inkData) }
+                                val aspect = remember(block.inkData) { Ink.aspectOf(block.inkData) }
                                 androidx.compose.foundation.Canvas(
                                     Modifier
                                         .fillMaxWidth()
                                         .height(180.dp)
                                         .padding(vertical = 8.dp)
                                 ) {
-                                    drawInk(strokes, 4f)
+                                    drawInkCropped(strokes, 4f, aspect)
                                 }
                             }
                         }
@@ -591,13 +592,14 @@ private fun ReaderBlockView(
 
         BlockType.INK -> {
             val strokes = remember(block.inkData) { Ink.parse(block.inkData) }
+            val aspect = remember(block.inkData) { Ink.aspectOf(block.inkData) }
             androidx.compose.foundation.Canvas(
                 Modifier
                     .fillMaxWidth()
                     .height(180.dp)
                     .padding(vertical = 8.dp)
             ) {
-                drawInk(strokes, 4f)
+                drawInkCropped(strokes, 4f, aspect)
             }
         }
 
