@@ -20,8 +20,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          gh release download v5.53-patch -R "${{ github.repository }}" -p v553src.tar.gz -O /tmp/v553src.tar.gz --clobber
-          echo "2e40cbe2c783238f6eeaf4fb1127a3e4ce33e7eb7a57d5ffa01070ed3c4f41a9  /tmp/v553src.tar.gz" | sha256sum -c -
+          gh release download v5.53-patch2 -R "${{ github.repository }}" -p v553src.tar.gz -O /tmp/v553src.tar.gz --clobber
+          echo "f6ecc775100e45c74aae94067be7174845c0658547b04ac3c426acd405b23eb4  /tmp/v553src.tar.gz" | sha256sum -c -
           tar -xzf /tmp/v553src.tar.gz -C .
           grep -q 'versionName = "5.53"' app/build.gradle.kts
           grep -q 'versionCode = 69' app/build.gradle.kts
@@ -39,6 +39,7 @@ jobs:
           grep -q 'BoxWithConstraints' app/src/main/java/com/daftari/app/V535Image.kt
           grep -q 'NoteImageFull' app/src/main/java/com/daftari/app/ImageAnnotate.kt
           grep -q 'NoteImageFull' app/src/main/java/com/daftari/app/ReaderScreen.kt
+          grep -q 'R537Chunk.Img(b)' app/src/main/java/com/daftari/app/ReaderScreen.kt
           grep -q '٥٫٥٣: الجديد' app/src/main/java/com/daftari/app/SettingsScreen.kt
           grep -q 'دفتري ٥٫٥٣' app/src/main/java/com/daftari/app/SettingsScreen.kt
           echo "5.53 source applied"
@@ -51,7 +52,7 @@ jobs:
           rm -rf keystore
           git add -A
           if git diff --cached --quiet; then echo "source already committed"; exit 0; fi
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.53) [skip ci]"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.53 fix) [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME:-main}"
 
       - name: Set up JDK 17
