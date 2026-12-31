@@ -382,7 +382,7 @@ fun ReaderScreenLegacy(doc: Doc, onClose: () -> Unit, initialQuery: String? = nu
                                         Text(
                                             "✍ عليها كتابة/رسم",
                                             fontSize = (sizeSp - 6f).sp,
-                                            color = skinMuted
+                                            color = skin.muted
                                         )
                                     }
                                 }
@@ -680,18 +680,10 @@ private fun build537ReaderChunks(doc: Doc, hits: List<NoteSearch.Hit>): List<R53
     }
     doc.blocks.forEachIndexed { idx, b ->
         when (b.type) {
-        BlockType.IMAGE -> {
-            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                NoteImageFull(block)
-                if (block.annotatedPath.isNotBlank()) {
-                    Text(
-                        "✍ عليها كتابة/رسم",
-                        fontSize = (sizeSp - 6f).sp,
-                        color = skinMuted
-                    )
-                }
+            BlockType.IMAGE -> {
+                flush()
+                out.add(R537Chunk.Img(b))
             }
-        }
             BlockType.INK -> {
                 flush()
                 out.add(R537Chunk.Draw(b))
