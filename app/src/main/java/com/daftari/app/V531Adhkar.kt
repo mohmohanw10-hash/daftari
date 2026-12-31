@@ -54,7 +54,7 @@ internal fun v531TargetHint(n: Int): String = when (n) {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PostPrayerCardsPage(
+internal fun PostPrayerCardsPage(
     counts: List<Int>,
     list: List<Dhikr> = postPrayerList,
     cycles: Int,
