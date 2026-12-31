@@ -1997,8 +1997,7 @@ class DaftariKeyboardService : InputMethodService() {
                 tokens = all
             }
         }
-        val composing = runCatching { ic.getComposingText()?.toString() }.getOrNull().orEmpty().trim()
-        val echo = if (composing.isNotEmpty()) composing else current
+        val echo = current
         val lng = lang
         val key = lng + "|" + tokens.takeLast(3).joinToString(" ") + "|" + current
         val cached = synchronized(sugCache) { sugCache[key] }
