@@ -20,8 +20,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          gh release download v5.51-patch2 -R "${{ github.repository }}" -p v551src.tar.gz -O /tmp/v551src.tar.gz --clobber
-          echo "f261fb9b285ac54bc960e8a60154d27dd825e58ea56a870a1e3a0b006dca7c68  /tmp/v551src.tar.gz" | sha256sum -c -
+          gh release download v5.51-patch2 -R "${{ github.repository }}" -p v551src2.tar.gz -O /tmp/v551src.tar.gz --clobber
+          echo "904c8494198bb1f32961e2d1c76a7d2bc185ab60d92eae3b15152739cb2794b5  /tmp/v551src.tar.gz" | sha256sum -c -
           tar -xzf /tmp/v551src.tar.gz -C .
           grep -q 'versionName = "5.51"' app/build.gradle.kts
           grep -q 'versionCode = 67' app/build.gradle.kts
@@ -37,6 +37,7 @@ jobs:
           test -f app/src/main/res/layout/notif_tools_icons7.xml
           grep -q 'StripTool("tasbih"' app/src/main/java/com/daftari/app/ToolsNotify.kt
           grep -q '٥٫٥١: الجديد' app/src/main/java/com/daftari/app/SettingsScreen.kt
+          grep -q 'internal fun PostPrayerCardsPage' app/src/main/java/com/daftari/app/V531Adhkar.kt
           echo "5.51 source applied"
 
       - name: Save source into the repository
