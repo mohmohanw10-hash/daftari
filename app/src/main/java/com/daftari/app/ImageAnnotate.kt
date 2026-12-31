@@ -32,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,8 +46,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -285,8 +289,6 @@ fun AnnotatedImageBlockView(
     onSaveOcr: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val shown = if (block.annotatedPath.isNotBlank()) block.annotatedPath else block.imagePath
-    val bitmap = remember(shown, block.annotatedPath) { Images.loadFor(block, 1400) }
     var editingOcr by remember(block.id) { mutableStateOf(false) }
     var ocrDraft by remember(block.id, block.ocrText) { mutableStateOf(block.ocrText) }
 
@@ -296,25 +298,8 @@ fun AnnotatedImageBlockView(
             containerColor = MaterialTheme.colorScheme.surfaceVariant
         )
     ) {
-        Column(Modifier.padding(8.dp)) {
-            if (bitmap != null) {
-                Canvas(
-                    Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(bitmap.width.toFloat() / bitmap.height.toFloat().coerceAtLeast(1f))
-                        .background(Color.Black, RoundedCornerShape(6.dp))
-                ) {
-                    drawImage(
-                        bitmap.asImageBitmap(),
-                        dstSize = androidx.compose.ui.unit.IntSize(
-                            size.width.toInt().coerceAtLeast(1),
-                            size.height.toInt().coerceAtLeast(1)
-                        )
-                    )
-                }
-            } else {
-                Text("الصورة مش موجودة على الجهاز", style = MaterialTheme.typography.bodySmall)
-            }
+        Column(Modifier.padding(6.dp)) {
+            NoteImageFull(block)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     (if (block.annotatedPath.isNotBlank()) "✍ " else "🖼 ") +
@@ -395,6 +380,85 @@ fun AnnotatedImageBlockView(
                             .fillMaxWidth()
                             .padding(horizontal = 2.dp)
                     )
+                }
+            }
+        }
+    }
+}
+
+
+/** ٥٫٥٣: صورة الملاحظة تتعرض بحوالي ٣ أرباع العرض (وتكبر لو كانت أصغر)، والضغط عليها يفتحها بملء الشاشة. */
+@Composable
+fun NoteImageFull(block: Block) {
+    val shown = if (block.annotatedPath.isNotBlank()) block.annotatedPath else block.imagePath
+    val bitmap = remember(shown, block.annotatedPath) { Images.loadFor(block, 1400) }
+    var full by remember { mutableStateOf(false) }
+    if (bitmap == null) {
+        Text("الصورة مش موجودة على الجهاز", style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    Box(
+        Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(
+            Modifier
+                .fillMaxWidth(0.75f)
+                .aspectRatio(bitmap.width.toFloat() / bitmap.height.toFloat().coerceAtLeast(1f))
+                .background(Color.Black, RoundedCornerShape(6.dp))
+                .clickable { full = true }
+        ) {
+            drawImage(
+                bitmap.asImageBitmap(),
+                dstSize = androidx.compose.ui.unit.IntSize(
+                    size.width.toInt().coerceAtLeast(1),
+                    size.height.toInt().coerceAtLeast(1)
+                )
+            )
+        }
+    }
+    if (full) {
+        Dialog(
+            onDismissRequest = { full = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            val dialogView = LocalView.current
+            LaunchedEffect(Unit) {
+                runCatching {
+                    val w = (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+                    w?.setLayout(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                }
+            }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .clickable { full = false },
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.foundation.Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = block.imageName,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(4.dp),
+                    contentScale = ContentScale.Fit
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0x99000000),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp)
+                        .size(36.dp)
+                        .clickable { full = false }
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("✕", color = Color.White, fontSize = 16.sp)
+                    }
                 }
             }
         }

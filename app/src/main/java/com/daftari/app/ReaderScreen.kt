@@ -376,32 +376,15 @@ fun ReaderScreenLegacy(doc: Doc, onClose: () -> Unit, initialQuery: String? = nu
                             )
                             is R537Chunk.Img -> {
                                 val block = ch.block
-                                val bmp = remember(block.annotatedPath, block.imagePath) {
-                                    Images.loadFor(block, 1400)
-                                }
-                                if (bmp != null) {
-                                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                                        androidx.compose.foundation.Image(
-                                            bitmap = bmp.asImageBitmap(),
-                                            contentDescription = block.imageName,
-                                            modifier = Modifier.fillMaxWidth(),
-                                            contentScale = androidx.compose.ui.layout.ContentScale.FillWidth
+                                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                    NoteImageFull(block)
+                                    if (block.annotatedPath.isNotBlank()) {
+                                        Text(
+                                            "✍ عليها كتابة/رسم",
+                                            fontSize = (sizeSp - 6f).sp,
+                                            color = skinMuted
                                         )
-                                        if (block.annotatedPath.isNotBlank()) {
-                                            Text(
-                                                "✍ عليها كتابة/رسم",
-                                                fontSize = (sizeSp - 6f).sp,
-                                                color = skin.muted
-                                            )
-                                        }
                                     }
-                                } else {
-                                    Text(
-                                        "🖼 " + block.imageName.ifBlank { "صورة" },
-                                        fontSize = (sizeSp - 4f).sp,
-                                        color = skin.muted,
-                                        modifier = Modifier.padding(vertical = 6.dp)
-                                    )
                                 }
                             }
                             is R537Chunk.Draw -> {
@@ -559,34 +542,15 @@ private fun ReaderBlockView(
         }
 
         BlockType.IMAGE -> {
-            val bmp = remember(block.annotatedPath, block.imagePath) {
-                Images.loadFor(block, 1400)
-            }
-            if (bmp != null) {
-                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                    androidx.compose.foundation.Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = block.imageName,
-                        modifier = Modifier.fillMaxWidth(),
-                        contentScale = androidx.compose.ui.layout.ContentScale.FillWidth
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                NoteImageFull(block)
+                if (block.annotatedPath.isNotBlank()) {
+                    Text(
+                        "✍ عليها كتابة/رسم",
+                        fontSize = (sizeSp - 6f).sp,
+                        color = skinMuted
                     )
-                    if (block.annotatedPath.isNotBlank()) {
-                        Text(
-                            "✍ عليها كتابة/رسم",
-                            fontSize = (sizeSp - 6f).sp,
-                            color = skinMuted
-                        )
-                    }
                 }
-            } else {
-                Text(
-                    "🖼 " + block.imageName.ifBlank { "صورة" },
-                    fontSize = (sizeSp - 4f).sp,
-                    lineHeight = lineHeight,
-                    fontFamily = readerFont,
-                    color = skinMuted,
-                    modifier = Modifier.padding(vertical = 6.dp)
-                )
             }
         }
 
@@ -716,10 +680,18 @@ private fun build537ReaderChunks(doc: Doc, hits: List<NoteSearch.Hit>): List<R53
     }
     doc.blocks.forEachIndexed { idx, b ->
         when (b.type) {
-            BlockType.IMAGE -> {
-                flush()
-                out.add(R537Chunk.Img(b))
+        BlockType.IMAGE -> {
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                NoteImageFull(block)
+                if (block.annotatedPath.isNotBlank()) {
+                    Text(
+                        "✍ عليها كتابة/رسم",
+                        fontSize = (sizeSp - 6f).sp,
+                        color = skinMuted
+                    )
+                }
             }
+        }
             BlockType.INK -> {
                 flush()
                 out.add(R537Chunk.Draw(b))

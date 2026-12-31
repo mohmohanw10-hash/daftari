@@ -176,6 +176,20 @@ object KbPrefs {
         sp(ctx).edit().putBoolean("kb_key_preview", v).apply()
     }
 
+    /** ٥٫٥٣: خانة الكتابة الوسطى تكبر فوق التلات أزرار وقت الكتابة — افتراضيًا مفعّل. */
+    fun echoExpand(ctx: Context): Boolean = sp(ctx).getBoolean("kb_echo_expand", true)
+
+    fun setEchoExpand(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("kb_echo_expand", v).apply()
+    }
+
+    /** ٥٫٥٣: مسافات أوسع بين الأزرار في شكل الكبسول (الزر يرسم أصغر ومساحة اللمس زي ما هي) — افتراضيًا مفعّل. */
+    fun wideGaps(ctx: Context): Boolean = sp(ctx).getBoolean("kb_wide_gaps", true)
+
+    fun setWideGaps(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("kb_wide_gaps", v).apply()
+    }
+
     /**
      * ٥٫٥٠: سلوك زر المسح ⌫:
      * auto (الافتراضي) = حرف حرف في الكتابة العادية، وكلمة كلمة وقت الكتابة بالصوت بس
@@ -1275,6 +1289,12 @@ class DaftariKeyboardService : InputMethodService() {
     private var toolbarRow: LinearLayout? = null
     private var keysArea: LinearLayout? = null
     private var voiceButton: TextView? = null
+    // ٥٫٥٣: التلات أزرار اللي الخانة الوسطى بتغطيهم وقت الكتابة + خانة المكتوب الكبيرة
+    private var pasteBtn: View? = null
+    private var clipBtn: View? = null
+    private var histBtn: View? = null
+    private var echoExpandView: TextView? = null
+    private var echoExpanded = false
 
     // شريط الاقتراحات
     private var sugRow: LinearLayout? = null
@@ -1659,6 +1679,11 @@ class DaftariKeyboardService : InputMethodService() {
 
         clipViews.clear()
         clipTexts.clear()
+        echoExpandView = null
+        echoExpanded = false
+        pasteBtn = null
+        clipBtn = null
+        histBtn = null
         if (clipOn) {
             val cr = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1844,19 +1869,18 @@ class DaftariKeyboardService : InputMethodService() {
         for (i in 0 until 3) {
             val tv = TextView(this)
             tv.gravity = Gravity.CENTER
-            tv.setTextColor(textColor)
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp)
+            tv.setTextColor(if (i == 1) 0xFFFFFFFF.toInt() else textColor)
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (i == 1) baseSp + 1.5f else baseSp)
             tv.isSingleLine = true
             tv.maxLines = 1
-            tv.ellipsize = android.text.TextUtils.TruncateAt.END
+            tv.ellipsize = android.text.TextUtils.TruncateAt.START
             tv.includeFontPadding = false
-            tv.setPadding(px(3f), 0, px(3f), 0)
-            // ٥٫٥٢: الخانة الوسطى (i==1) بتعرض المكتوب بالظبط — شكل مختلف ومش قابلة للضغط
+            tv.setPadding(px(if (i == 1) 6f else 3f), 0, px(if (i == 1) 6f else 3f), 0)
+            // ٥٫٥٣: الخانة الوسطى (i==1) خلفية سودا عادية من غير إطار ومش زرار — والكتابة بيضا واضحة
             val bg = GradientDrawable().apply {
                 cornerRadius = px(radius).toFloat()
                 if (i == 1) {
-                    setColor(if (capsule) 0xFF26364F.toInt() else if (night) 0xFF24324D.toInt() else 0xFFDCE8FF.toInt())
-                    setStroke(px(1.3f).coerceAtLeast(1), if (capsule) 0xFF6C93D9.toInt() else 0x662F6FED)
+                    setColor(0xFF000000.toInt())
                 } else {
                     setColor(keyColor)
                     if (capsule) setStroke(px(1.1f).coerceAtLeast(1), keyStrokeColor)
@@ -1895,13 +1919,14 @@ class DaftariKeyboardService : InputMethodService() {
         }
     }
 
-    private fun showSuggestions(list: List<KbLearn.Sug>, echo: String = "") {
+    private fun showSuggestions(list: List<KbLearn.Sug>, echo: String = "", expand: Boolean = false) {
         sugList = list
         for (i in sugViews.indices) {
             val tv = sugViews[i]
             if (i == 1) {
                 // ٥٫٥٢: الخانة الوسطى = المكتوب بالظبط كلمة بكلمة (تأكيد حي، مش اقتراح)
                 tv.text = echo
+                tv.setTextColor(0xFFFFFFFF.toInt())
                 tv.isClickable = false
                 tv.isFocusable = false
                 tv.background = sugDefaultBg.getOrNull(1)
@@ -1914,6 +1939,104 @@ class DaftariKeyboardService : InputMethodService() {
             val isCorr = i == 0 && s?.correction == true
             tv.background = if (isCorr) sugHiBg.getOrNull(i) else sugDefaultBg.getOrNull(i)
             tv.setTypeface(null, if (isCorr) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        }
+        updateEchoExpanded(expand, echo)
+    }
+
+    /**
+     * ٥٫٥٣: وقت الكتابة خانة المكتوب الوسطى تكبر (خط أكبر) وتاخد مكان التلات أزرار اللي تحتها
+     * (لصق / 📋 الحافظة / 🕘 آخر المنسوخات) — والمايك (على يمينهم) يفضل ظاهر دايمًا.
+     */
+    private fun updateEchoExpanded(expandWanted: Boolean, text: String) {
+        val ov = overlayLayer
+        val midV: View = sugViews.getOrNull(1) ?: run {
+            if (echoExpandView != null) {
+                echoExpandView?.let { v -> runCatching { ov?.removeView(v) } }
+                echoExpandView = null
+                echoExpanded = false
+                setEchoCoverHidden(false)
+            }
+            return
+        }
+        val srV = sugRow
+        val trV = toolbarRow
+        val on = expandWanted && text.isNotEmpty() && KbPrefs.echoExpand(this) &&
+            ov != null && srV != null && trV != null
+        if (!on) {
+            if (echoExpandView != null || echoExpanded) {
+                echoExpandView?.let { v -> runCatching { ov?.removeView(v) } }
+                echoExpandView = null
+                echoExpanded = false
+                setEchoCoverHidden(false)
+            }
+            return
+        }
+        if (midV.width <= 0 || trV!!.height <= 0 || srV!!.width <= 0) return
+        val pMid = rootPoint(midV)
+        val pPaste = pasteBtn?.let { rootPoint(it) }
+        val pHist = histBtn?.let { rootPoint(it) }
+        val pSug = rootPoint(srV!!)
+        val pTool = rootPoint(trV!!)
+        var left = pMid[0]
+        var right = pMid[0] + midV.width
+        if (pPaste != null && pasteBtn != null) left = minOf(left, pPaste[0])
+        if (pHist != null && histBtn != null) right = maxOf(right, pHist[0] + (histBtn?.width ?: 0))
+        // ٥٫٥٣: المايك لازم يفضل ظاهر — الصندوق يقف قبل ما يلمسه
+        val mic = voiceButton
+        if (mic != null && mic.width > 0) {
+            val pMic = rootPoint(mic)
+            right = minOf(right, pMic[0] - px(1f))
+        }
+        val top = pSug[1]
+        val bottom = pTool[1] + trV!!.height
+        val w = (right - left).coerceAtLeast(px(40f))
+        val h = (bottom - top).coerceAtLeast(px(30f))
+        var tv = echoExpandView
+        if (tv == null) {
+            val scale = KbPrefs.sizeScale(this)
+            tv = TextView(this).apply {
+                gravity = Gravity.CENTER
+                setTextColor(0xFFFFFFFF.toInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f * scale)
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                includeFontPadding = false
+                isSingleLine = true
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.START
+                setPadding(px(6f), 0, px(6f), 0)
+                isClickable = false
+                isFocusable = false
+                background = GradientDrawable().apply {
+                    cornerRadius = px(10f).toFloat()
+                    setColor(0xFF000000.toInt())
+                }
+            }
+            val lp0 = FrameLayout.LayoutParams(w, h)
+            lp0.gravity = Gravity.TOP or Gravity.START
+            lp0.leftMargin = left
+            lp0.topMargin = top
+            ov!!.addView(tv, lp0)
+            echoExpandView = tv
+        }
+        tv.text = text
+        val lp = tv.layoutParams as FrameLayout.LayoutParams
+        lp.width = w
+        lp.height = h
+        lp.leftMargin = left
+        lp.topMargin = top
+        lp.gravity = Gravity.TOP or Gravity.START
+        tv.layoutParams = lp
+        tv.visibility = View.VISIBLE
+        tv.bringToFront()
+        echoExpanded = true
+        setEchoCoverHidden(true)
+    }
+
+    private fun setEchoCoverHidden(hidden: Boolean) {
+        for (b in listOf(pasteBtn, clipBtn, histBtn)) {
+            val v = b ?: continue
+            v.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+            v.isEnabled = !hidden
         }
     }
 
@@ -1997,23 +2120,26 @@ class DaftariKeyboardService : InputMethodService() {
                 tokens = all
             }
         }
-        val echo = current
+        // ٥٫٥٣: لو مفيش كلمة جارية، اعرض آخر كلمة اتكتبت (المكتوب بالظبط حتى بعد المسافة)
+        val echo = if (current.isNotEmpty()) current else (tokens.lastOrNull() ?: "")
+        val expandNow = echo.isNotEmpty()
         val lng = lang
         val key = lng + "|" + tokens.takeLast(3).joinToString(" ") + "|" + current
         val cached = synchronized(sugCache) { sugCache[key] }
         if (cached != null) {
-            showSuggestions(cached, echo)
+            showSuggestions(cached, echo, expandNow)
             return
         }
         val gen = ++sugGen
         val toks = tokens.takeLast(3)
         val echoNow = echo
+        val expandFlag = expandNow
         bg.execute {
             val res = runCatching { KbLearn.suggest(this, lng, toks, current) }.getOrDefault(emptyList())
             handler.post {
                 if (gen == sugGen && page == "letters" && lang == lng) {
                     synchronized(sugCache) { sugCache[key] = res }
-                    showSuggestions(res, echoNow)
+                    showSuggestions(res, echoNow, expandFlag)
                 }
             }
         }
@@ -2042,11 +2168,11 @@ class DaftariKeyboardService : InputMethodService() {
             renderKeys()
         }
         add("☑", 0.8f, true, "تحديد الكل") { selectAll() }
-        add("نسخ", 0.95f, false, "نسخ") { copySelection() }
-        add("لصق", 0.95f, false, "لصق") { pasteFromClipboard() }
-        add("📋", 0.8f, true, "حافظة النصوص") { openClipboardScreen() }
-        voiceButton = add(if (voiceActive) "⏹" else "🎤", 0.8f, true, "كتابة بالصوت") { toggleVoice() }
-        // ٥٫٤٧: زر شريط آخر ٣ منسوخات بدل «اختيار الكيبورد» (الاختيار لسه في ☰)
+        // ٥٫٥٣: نسخ ولصق بقوا رمزين أصغر (٣/٤ الحجم) من غير كلام — المساحة راحت لعرض المكتوب
+        add("❐", 0.72f, true, "نسخ") { copySelection() }
+        pasteBtn = add("📥", 0.72f, true, "لصق") { pasteFromClipboard() }
+        clipBtn = add("📋", 0.8f, true, "حافظة النصوص") { openClipboardScreen() }
+        // ٥٫٤٧ + ٥٫٥٣: زر شريط آخر ٣ منسوخات راح مكان 🎤 القديم، و🎤 راح مكان 🕘 (ظاهر دايمًا وبعيد عن خانة المكتوب)
         val stripBtn = add("🕘", 0.8f, true, "إظهار أو إخفاء شريط آخر المنسوخات") {
             val on = !KbPrefs.clipStrip(this)
             KbPrefs.setClipStrip(this, on)
@@ -2054,6 +2180,8 @@ class DaftariKeyboardService : InputMethodService() {
             rebuildKeeping(page)
         }
         stripBtn.alpha = if (KbPrefs.clipStrip(this)) 1f else 0.45f
+        histBtn = stripBtn
+        voiceButton = add(if (voiceActive) "⏹" else "🎤", 0.8f, true, "كتابة بالصوت") { toggleVoice() }
         add("🗑", 0.8f, true, "مسح الكل") { clearAll() }
         // ٥٫٤٩: مقبض صغير في آخر شريط الأدوات — سحب لفوق/تحت يكبّر ويصغّر الكيبورد، ودوسة مزدوجة للوسط
         val grip = makeKeyView("↕", true, baseSp * 0.9f)
@@ -2207,7 +2335,7 @@ class DaftariKeyboardService : InputMethodService() {
         }
     }
 
-    private fun makeKeyView(label: String, special: Boolean, baseSp: Float): TextView {
+    private fun makeKeyView(label: String, special: Boolean, baseSp: Float, shrink: Boolean = false): TextView {
         val factor = when {
             label.length > 12 -> 0.55f
             label.length > 6 -> 0.72f
@@ -2232,9 +2360,15 @@ class DaftariKeyboardService : InputMethodService() {
             setColor(if (special) specialColor else keyColor)
             if (isCapsule) setStroke(px(1.1f).coerceAtLeast(1), keyStrokeColor)
         }
-        tv.background = RippleDrawable(
+        val ripple = RippleDrawable(
             ColorStateList.valueOf(if (isCapsule) 0x55FFFFFF else 0x332F6FED), bg, null
         )
+        // ٥٫٥٣: في ثيم الكبسول الشكل يرسم أصغر شوية (مسافات أوسع) — اللمس على الخلية كاملة زي ما هي
+        tv.background = if (isCapsule && shrink && KbPrefs.wideGaps(this@DaftariKeyboardService)) {
+            val h = px(2.2f)
+            val v = px(2.7f)
+            android.graphics.drawable.InsetDrawable(ripple, h, v, h, v)
+        } else ripple
         tv.isClickable = true
         tv.isFocusable = false
         tv.setOnTouchListener { v, ev ->
@@ -2433,7 +2567,7 @@ class DaftariKeyboardService : InputMethodService() {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
         for (spec in specs) {
-            val tv = makeKeyView(spec.label, spec.special, baseSp)
+            val tv = makeKeyView(spec.label, spec.special, baseSp, shrink = true)
             if (tv is BadgeTextView) {
                 if (spec.badge != null || spec.label.isNotEmpty()) tv.applyBadge(spec.label, spec.badge)
             }
@@ -2475,14 +2609,12 @@ class DaftariKeyboardService : InputMethodService() {
 
     /** ٥٫٤٩: قايمة البدائل فوق المفتاح نفسه + السحب عليها بالإصبع يختار والمعاينة تتعلّم — زي سامسونج. */
     private fun optionBg(selected: Boolean): GradientDrawable = GradientDrawable().apply {
-        cornerRadius = px(7f).toFloat()
-        setColor(
-            when {
-                selected && night -> 0xFF2A4A8A.toInt()
-                selected -> 0xFFCFE0FF.toInt()
-                night -> 0xFF33363D.toInt()
-                else -> 0xFFFFFFFF.toInt()
-            }
+        // ٥٫٥٣: قايمة البدائل بخلفية رمادية غامقة وحروف بيضا وتظليل أزرق واضح للاختيار
+        cornerRadius = px(8f).toFloat()
+        setColor(if (selected) 0xFF3F72D6.toInt() else 0xFF3A3F46.toInt())
+        setStroke(
+            px(if (selected) 1.8f else 1f).coerceAtLeast(1),
+            if (selected) 0xFF9CC0FF.toInt() else 0xFF6E7681.toInt()
         )
     }
 
@@ -2524,24 +2656,22 @@ class DaftariKeyboardService : InputMethodService() {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             background = GradientDrawable().apply {
-                cornerRadius = px(10f).toFloat()
-                setColor(specialColor)
-                setStroke(px(1f), 0x5535534A)
+                cornerRadius = px(11f).toFloat()
+                setColor(0xFF23262B.toInt())
+                setStroke(px(1.2f).coerceAtLeast(1), 0xFF6E7681.toInt())
             }
-            setPadding(px(3f), px(3f), px(3f), px(3f))
+            setPadding(px(4f), px(4f), px(4f), px(4f))
         }
         val scale = KbPrefs.sizeScale(this)
-        val optW = px(40f)
-        val optH = px(46f)
+        val optW = px(46f)
+        val optH = px(52f)
         for ((i, opt) in options.withIndex()) {
             val tv = TextView(this).apply {
                 text = opt
                 gravity = Gravity.CENTER
-                setTextColor(textColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f * scale)
-                typeface = android.graphics.Typeface.create(
-                    "sans-serif-medium", android.graphics.Typeface.NORMAL
-                )
+                setTextColor(0xFFFFFFFF.toInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f * scale)
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
                 includeFontPadding = false
                 isClickable = false
                 background = optionBg(i == 0)
@@ -3013,6 +3143,14 @@ class DaftariKeyboardService : InputMethodService() {
         }
         toggleRow("فقاعة الحرف فوق الزر", KbPrefs.keyPreview(this)) {
             KbPrefs.setKeyPreview(this, it)
+        }
+        toggleRow("خانة المكتوب تكبر وقت الكتابة", KbPrefs.echoExpand(this)) {
+            KbPrefs.setEchoExpand(this, it)
+            rebuildKeeping("settings")
+        }
+        toggleRow("مسافات أوسع بين الأزرار", KbPrefs.wideGaps(this)) {
+            KbPrefs.setWideGaps(this, it)
+            rebuildKeeping("settings")
         }
         toggleRow("الوضع السابق (٣ صفوف حروف)", KbPrefs.oldLayout(this)) {
             KbPrefs.setOldLayout(this, it)
