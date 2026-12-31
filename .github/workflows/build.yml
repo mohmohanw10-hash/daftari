@@ -1,4 +1,4 @@
-name: Build Daftari 5.51 APK
+name: Build Daftari 5.52 APK
 
 on:
   workflow_dispatch:
@@ -15,30 +15,27 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Apply 5.51 source (sketch 4-button row + cropped preview, keyboard ?/? and number bubble, link reader fetch, post-prayer adhkar, notification strip two rows 6/7/8 per row + 16 tools)
+      - name: Apply 5.52 source (new capsule dark keyboard theme + theme setting, suggestion strip middle echo slot, key bubble on/off setting, stronger key sounds with 4 choices)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          gh release download v5.51-patch2 -R "${{ github.repository }}" -p v551src2.tar.gz -O /tmp/v551src.tar.gz --clobber
-          echo "904c8494198bb1f32961e2d1c76a7d2bc185ab60d92eae3b15152739cb2794b5  /tmp/v551src.tar.gz" | sha256sum -c -
-          tar -xzf /tmp/v551src.tar.gz -C .
-          grep -q 'versionName = "5.51"' app/build.gradle.kts
-          grep -q 'versionCode = 67' app/build.gradle.kts
-          test -f app/src/main/java/com/daftari/app/V551Guide.kt
+          gh release download v5.52-patch -R "${{ github.repository }}" -p v552src.tar.gz -O /tmp/v552src.tar.gz --clobber
+          echo "48b0e87985ccda3b25149041514df6069d845607aafbddbfe566eed7a210bb9e  /tmp/v552src.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/v552src.tar.gz -C .
+          grep -q 'versionName = "5.52"' app/build.gradle.kts
+          grep -q 'versionCode = 68' app/build.gradle.kts
+          test -f app/src/main/java/com/daftari/app/V552Guide.kt
+          grep -q 'v552GuideCards' app/src/main/java/com/daftari/app/Guide.kt
           grep -q 'v551GuideCards' app/src/main/java/com/daftari/app/Guide.kt
-          grep -q 'drawInkCropped' app/src/main/java/com/daftari/app/InkBlock.kt
-          grep -q 'postPrayerListFor' app/src/main/java/com/daftari/app/TasbihScreen.kt
-          grep -q 'attemptProxyChain' app/src/main/java/com/daftari/app/V526Links.kt
+          grep -q 'fun keyTheme' app/src/main/java/com/daftari/app/V545Keyboard.kt
+          grep -q 'fun keyPreview' app/src/main/java/com/daftari/app/V545Keyboard.kt
+          grep -q 'kb_theme' app/src/main/java/com/daftari/app/V545Keyboard.kt
+          grep -q 'TONE_PROP_ACK' app/src/main/java/com/daftari/app/V545Keyboard.kt
           grep -q 'showKeyPreviewLabel' app/src/main/java/com/daftari/app/V545Keyboard.kt
-          grep -q 'tools_strip_per_row' app/src/main/java/com/daftari/app/ToolsNotify.kt
-          grep -q 'nt_slot15' app/src/main/res/layout/notif_tools_icons.xml
-          test -f app/src/main/res/layout/notif_tools_icons6.xml
-          test -f app/src/main/res/layout/notif_tools_icons7.xml
-          grep -q 'StripTool("tasbih"' app/src/main/java/com/daftari/app/ToolsNotify.kt
-          grep -q '٥٫٥١: الجديد' app/src/main/java/com/daftari/app/SettingsScreen.kt
+          grep -q '٥٫٥٢: الجديد' app/src/main/java/com/daftari/app/SettingsScreen.kt
           grep -q 'internal fun PostPrayerCardsPage' app/src/main/java/com/daftari/app/V531Adhkar.kt
-          echo "5.51 source applied"
+          echo "5.52 source applied"
 
       - name: Save source into the repository
         if: ${{ github.event_name == 'workflow_dispatch' }}
@@ -48,7 +45,7 @@ jobs:
           rm -rf keystore
           git add -A
           if git diff --cached --quiet; then echo "source already committed"; exit 0; fi
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.51) [skip ci]"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.52) [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME:-main}"
 
       - name: Set up JDK 17
@@ -93,8 +90,8 @@ jobs:
           echo "--- sha256 ---" >> build-info.txt
           sha256sum "$APK" >> build-info.txt
           cat build-info.txt
-          grep -q "versionName='5.51'" build-info.txt
-          grep -q "versionCode='67'" build-info.txt
+          grep -q "versionName='5.52'" build-info.txt
+          grep -q "versionCode='68'" build-info.txt
           grep -q "59ac98d2f5439d12af66bb22060d95cc215a1b927e1a4f8b8f70ac983ad67016" build-info.txt
 
       - name: Verify the keyboard IME service is in the APK
@@ -129,20 +126,20 @@ jobs:
           echo "clean: PDFBox resources are packaged"
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/daftari-5.51-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/daftari-5.52-debug.apk
 
-      - name: Ensure release v5.51-app
+      - name: Ensure release v5.52-app
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view v5.51-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.51-app -R "${{ github.repository }}" --title "Daftari 5.51" --notes "Daftari 5.51 (versionCode 67): sketch editor controls collapsed into one row of 4 buttons with full canvas, sketch preview in notes cropped to the drawing bounds; keyboard adds ? beside ؟ in the dot long-press list, replaces Δ and § with ؟ and ? on the symbols page, and shows the number in the long-press key bubble; stronger link reader fetching (headers, redirects, meta refresh, gzip/deflate, charset detection, Googlebot/mobile/AMP, free reader proxies and Wayback, JSON-LD/meta description fallback); post-prayer adhkar now 11 items with the 4 missing ones and x3 Ikhlas/Muawwidhat after fajr and maghrib; notification tools strip is two rows (6/7/8 buttons per row setting, default 8+8 = 16 tools with new tasbih/calc/scan tools) with tool reorder/hide/max settings."
+          gh release view v5.52-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.52-app -R "${{ github.repository }}" --title "Daftari 5.52" --notes "Daftari 5.52 (versionCode 68): new dark capsule keyboard theme (rounded pill keys, #3A3F46 fill, thin lighter gray outline, bold white letters, dark toolbar; Classic theme setting kept); suggestion strip middle slot now echoes the exact typed text live (styled, not tappable) while left/right stay normal suggestions; new setting to turn the key press bubble on/off (default on); stronger key sounds at max volume with 4 choices (sharp click, tick, mechanical, soft) in keyboard and app settings."
 
-      - name: Upload APK to release v5.51-app
+      - name: Upload APK to release v5.52-app
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          ls -la app/build/outputs/apk/debug/daftari-5.51-debug.apk
-          sha256sum app/build/outputs/apk/debug/daftari-5.51-debug.apk
-          gh release upload v5.51-app app/build/outputs/apk/debug/daftari-5.51-debug.apk -R "${{ github.repository }}" --clobber
-          gh release upload v5.51-app build-info.txt -R "${{ github.repository }}" --clobber
+          ls -la app/build/outputs/apk/debug/daftari-5.52-debug.apk
+          sha256sum app/build/outputs/apk/debug/daftari-5.52-debug.apk
+          gh release upload v5.52-app app/build/outputs/apk/debug/daftari-5.52-debug.apk -R "${{ github.repository }}" --clobber
+          gh release upload v5.52-app build-info.txt -R "${{ github.repository }}" --clobber
