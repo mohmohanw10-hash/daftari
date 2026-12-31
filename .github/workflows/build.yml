@@ -20,8 +20,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          gh release download v5.52-patch -R "${{ github.repository }}" -p v552src.tar.gz -O /tmp/v552src.tar.gz --clobber
-          echo "48b0e87985ccda3b25149041514df6069d845607aafbddbfe566eed7a210bb9e  /tmp/v552src.tar.gz" | sha256sum -c -
+          gh release download v5.52-patch -R "${{ github.repository }}" -p v552src2.tar.gz -O /tmp/v552src.tar.gz --clobber
+          echo "1544f42f64537c6fdfb647dd078908312bf82e7d18a657a2824ae406c1c828c6  /tmp/v552src.tar.gz" | sha256sum -c -
           tar -xzf /tmp/v552src.tar.gz -C .
           grep -q 'versionName = "5.52"' app/build.gradle.kts
           grep -q 'versionCode = 68' app/build.gradle.kts
