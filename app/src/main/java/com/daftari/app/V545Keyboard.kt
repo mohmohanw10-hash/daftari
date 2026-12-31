@@ -142,14 +142,38 @@ object KbPrefs {
         sp(ctx).edit().putBoolean("kb_sound", v).apply()
     }
 
-    /** ٥٫٤٨: نوع صوت الأزرار — click (نقرة) / tick (طقطقة). */
+    /** ٥٫٥٢: نوع صوت الأزرار — click (نقرة حادة) / tick (طقطقة) / mech (مفتاح ميكانيكي) / soft (خفيف). */
     fun soundStyle(ctx: Context): String {
         val v = sp(ctx).getString("kb_sound_style", "click") ?: "click"
-        return if (v == "tick") "tick" else "click"
+        return when (v) {
+            "tick", "mech", "soft" -> v
+            else -> "click"
+        }
     }
 
     fun setSoundStyle(ctx: Context, v: String) {
-        sp(ctx).edit().putString("kb_sound_style", if (v == "tick") "tick" else "click").apply()
+        val n = when (v) {
+            "tick", "mech", "soft" -> v
+            else -> "click"
+        }
+        sp(ctx).edit().putString("kb_sound_style", n).apply()
+    }
+
+    /** ٥٫٥٢: شكل الكيبورد — capsule (الجديد: أزرار كبسول داكنة) / classic (الستايل القديم). الافتراضي الجديد. */
+    fun keyTheme(ctx: Context): String {
+        val v = sp(ctx).getString("kb_theme", "capsule") ?: "capsule"
+        return if (v == "classic") "classic" else "capsule"
+    }
+
+    fun setKeyTheme(ctx: Context, v: String) {
+        sp(ctx).edit().putString("kb_theme", if (v == "classic") "classic" else "capsule").apply()
+    }
+
+    /** ٥٫٥٢: فقاعة الحرف فوق الزر وقت الضغط — افتراضيًا مفعّلة. */
+    fun keyPreview(ctx: Context): Boolean = sp(ctx).getBoolean("kb_key_preview", true)
+
+    fun setKeyPreview(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("kb_key_preview", v).apply()
     }
 
     /**
@@ -1285,6 +1309,7 @@ class DaftariKeyboardService : InputMethodService() {
     private val voiceUndoStack = ArrayList<String>()
     private val voiceRedoStack = ArrayList<String>()
     private var toneGen: ToneGenerator? = null
+    private var toneGenKey = ""
     private var pendingBackWord: Runnable? = null
 
     private val sugCache = object : LinkedHashMap<String, List<KbLearn.Sug>>(64, 0.75f, true) {
@@ -1317,15 +1342,21 @@ class DaftariKeyboardService : InputMethodService() {
     private val night: Boolean
         get() = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
-    private val bgColor get() = if (night) 0xFF17181C.toInt() else 0xFFE9EBEF.toInt()
-    private val keyColor get() = if (night) 0xFF2B2D33.toInt() else 0xFFFFFFFF.toInt()
-    private val specialColor get() = if (night) 0xFF3A3D45.toInt() else 0xFFD6DAE0.toInt()
-    private val textColor get() = if (night) 0xFFEDEDED.toInt() else 0xFF1B1B1F.toInt()
+    /** ٥٫٥٢: الثيم الجديد (كبسول داكن) — أزرار capsule رمادية بحواف حواف دائرية وإطار فاتح وحروف بيضا. */
+    private val capsule: Boolean
+        get() = KbPrefs.keyTheme(this) == "capsule"
+    private val bgColor get() = if (capsule) 0xFF14161A.toInt() else if (night) 0xFF17181C.toInt() else 0xFFE9EBEF.toInt()
+    private val keyColor get() = if (capsule) 0xFF3A3F46.toInt() else if (night) 0xFF2B2D33.toInt() else 0xFFFFFFFF.toInt()
+    private val specialColor get() = if (capsule) 0xFF2F3339.toInt() else if (night) 0xFF3A3D45.toInt() else 0xFFD6DAE0.toInt()
+    private val textColor get() = if (capsule) 0xFFFFFFFF.toInt() else if (night) 0xFFEDEDED.toInt() else 0xFF1B1B1F.toInt()
+    private val keyStrokeColor get() = if (capsule) 0xFF7A818B.toInt() else 0x00000000
+    private val badgeColor get() = if (capsule) 0xFFB9BFC9.toInt() else if (night) 0xFFA8A8A8.toInt() else 0xFF888888.toInt()
+    private val toolbarBg get() = if (capsule) 0xFF101216.toInt() else bgColor
 
     private fun px(v: Float): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
 
     private fun doFeedback(v: View) {
-        if (inKeysArea(v)) showKeyPreview(v)
+        if (KbPrefs.keyPreview(this) && inKeysArea(v)) showKeyPreview(v)
         if (KbPrefs.haptic(this)) {
             runCatching { v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
         }
@@ -1337,16 +1368,26 @@ class DaftariKeyboardService : InputMethodService() {
      * (اللي كانت بتخلي playSoundEffect صامت). ولو ToneGenerator فشل نرجع لصوت النظام.
      */
     private fun playKeySound() {
+        val style = KbPrefs.soundStyle(this)
+        val vol = if (style == "soft") 70 else 100
         val ok = runCatching {
+            val key = style + "|" + vol
             var tg = toneGen
-            if (tg == null) {
-                tg = ToneGenerator(AudioManager.STREAM_MUSIC, 60)
+            if (tg == null || toneGenKey != key) {
+                runCatching { toneGen?.release() }
+                tg = ToneGenerator(AudioManager.STREAM_MUSIC, vol)
                 toneGen = tg
+                toneGenKey = key
             }
-            val tick = KbPrefs.soundStyle(this) == "tick"
-            val tone = if (tick) ToneGenerator.TONE_PROP_BEEP2 else ToneGenerator.TONE_PROP_BEEP
-            val dur = if (tick) 16 else 32
-            tg.startTone(tone, dur)
+            val tone: Int
+            val dur: Int
+            when (style) {
+                "tick" -> { tone = ToneGenerator.TONE_PROP_BEEP2; dur = 22 }
+                "mech" -> { tone = ToneGenerator.TONE_PROP_ACK; dur = 26 }
+                "soft" -> { tone = ToneGenerator.TONE_PROP_BEEP2; dur = 12 }
+                else -> { tone = ToneGenerator.TONE_PROP_BEEP; dur = 34 }
+            }
+            tg!!.startTone(tone, dur)
         }.getOrDefault(false)
         if (!ok) {
             runCatching {
@@ -1441,6 +1482,7 @@ class DaftariKeyboardService : InputMethodService() {
         hideVariants()
         runCatching { toneGen?.release() }
         toneGen = null
+        toneGenKey = ""
         stopVoiceInternal()
         runCatching { KbLearn.flush(this) }
         runCatching { cm?.removePrimaryClipChangedListener(clipListener) }
@@ -1649,6 +1691,7 @@ class DaftariKeyboardService : InputMethodService() {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
+        if (capsule) toolbarRow?.setBackgroundColor(toolbarBg)
         col.addView(toolbarRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(34f * scale)))
 
         keysArea = LinearLayout(this).apply {
@@ -1734,10 +1777,11 @@ class DaftariKeyboardService : InputMethodService() {
             tv.includeFontPadding = false
             tv.setPadding(px(6f), 0, px(6f), 0)
             val bg = GradientDrawable().apply {
-                cornerRadius = px(5f).toFloat()
+                cornerRadius = px(if (capsule) 12f else 5f).toFloat()
                 setColor(specialColor)
+                if (capsule) setStroke(px(1.1f).coerceAtLeast(1), keyStrokeColor)
             }
-            tv.background = RippleDrawable(ColorStateList.valueOf(0x332F6FED), bg, null)
+            tv.background = RippleDrawable(ColorStateList.valueOf(if (capsule) 0x55FFFFFF else 0x332F6FED), bg, null)
             tv.setOnTouchListener { v, ev ->
                 if (ev.action == MotionEvent.ACTION_DOWN) doFeedback(v)
                 false
@@ -1796,6 +1840,7 @@ class DaftariKeyboardService : InputMethodService() {
         sugDefaultBg.clear()
         sugHiBg.clear()
         val baseSp = 13f * scale
+        val radius = if (capsule) 13f else 6f
         for (i in 0 until 3) {
             val tv = TextView(this)
             tv.gravity = Gravity.CENTER
@@ -1806,25 +1851,41 @@ class DaftariKeyboardService : InputMethodService() {
             tv.ellipsize = android.text.TextUtils.TruncateAt.END
             tv.includeFontPadding = false
             tv.setPadding(px(3f), 0, px(3f), 0)
+            // ٥٫٥٢: الخانة الوسطى (i==1) بتعرض المكتوب بالظبط — شكل مختلف ومش قابلة للضغط
             val bg = GradientDrawable().apply {
-                cornerRadius = px(6f).toFloat()
-                setColor(keyColor)
+                cornerRadius = px(radius).toFloat()
+                if (i == 1) {
+                    setColor(if (capsule) 0xFF26364F.toInt() else if (night) 0xFF24324D.toInt() else 0xFFDCE8FF.toInt())
+                    setStroke(px(1.3f).coerceAtLeast(1), if (capsule) 0xFF6C93D9.toInt() else 0x662F6FED)
+                } else {
+                    setColor(keyColor)
+                    if (capsule) setStroke(px(1.1f).coerceAtLeast(1), keyStrokeColor)
+                }
             }
-            val normal = RippleDrawable(ColorStateList.valueOf(0x332F6FED), bg, null)
             val hi = GradientDrawable().apply {
-                cornerRadius = px(6f).toFloat()
-                setColor(if (night) 0xFF2A4A8A.toInt() else 0xFFCFE0FF.toInt())
+                cornerRadius = px(radius).toFloat()
+                setColor(if (night || capsule) 0xFF2A4A8A.toInt() else 0xFFCFE0FF.toInt())
             }
-            tv.background = normal
-            sugDefaultBg.add(normal)
-            sugHiBg.add(hi)
-            tv.setOnTouchListener { v, ev ->
-                if (ev.action == MotionEvent.ACTION_DOWN) doFeedback(v)
-                false
-            }
-            tv.setOnClickListener {
-                val idx = i
-                if (idx < sugList.size) applySuggestion(sugList[idx])
+            if (i == 1) {
+                tv.background = bg
+                tv.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                tv.isClickable = false
+                tv.isFocusable = false
+                sugDefaultBg.add(bg)
+                sugHiBg.add(bg)
+            } else {
+                val normal = RippleDrawable(ColorStateList.valueOf(if (capsule) 0x55FFFFFF else 0x332F6FED), bg, null)
+                tv.background = normal
+                sugDefaultBg.add(normal)
+                sugHiBg.add(hi)
+                tv.setOnTouchListener { v, ev ->
+                    if (ev.action == MotionEvent.ACTION_DOWN) doFeedback(v)
+                    false
+                }
+                tv.setOnClickListener {
+                    val sugIdx = if (i == 2) 1 else 0
+                    if (sugIdx < sugList.size) applySuggestion(sugList[sugIdx])
+                }
             }
             val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
             val m = px(1.2f)
@@ -1834,11 +1895,20 @@ class DaftariKeyboardService : InputMethodService() {
         }
     }
 
-    private fun showSuggestions(list: List<KbLearn.Sug>) {
+    private fun showSuggestions(list: List<KbLearn.Sug>, echo: String = "") {
         sugList = list
         for (i in sugViews.indices) {
             val tv = sugViews[i]
-            val s = list.getOrNull(i)
+            if (i == 1) {
+                // ٥٫٥٢: الخانة الوسطى = المكتوب بالظبط كلمة بكلمة (تأكيد حي، مش اقتراح)
+                tv.text = echo
+                tv.isClickable = false
+                tv.isFocusable = false
+                tv.background = sugDefaultBg.getOrNull(1)
+                tv.setTypeface(null, android.graphics.Typeface.BOLD)
+                continue
+            }
+            val s = if (i == 0) list.getOrNull(0) else list.getOrNull(1)
             tv.text = s?.word ?: ""
             tv.isClickable = s != null
             val isCorr = i == 0 && s?.correction == true
@@ -1898,18 +1968,18 @@ class DaftariKeyboardService : InputMethodService() {
     private fun doRefreshSuggestions() {
         if (sugRow == null) return
         if (!KbPrefs.suggestOn(this) || page != "letters") {
-            showSuggestions(emptyList())
+            showSuggestions(emptyList(), "")
             return
         }
         val ic = currentInputConnection
         if (ic == null) {
-            showSuggestions(emptyList())
+            showSuggestions(emptyList(), "")
             return
         }
         val et = runCatching { ic.getExtractedText(ExtractedTextRequest(), 0) }.getOrNull()
         val t = et?.text?.toString()
         if (et == null || t == null) {
-            showSuggestions(emptyList())
+            showSuggestions(emptyList(), "")
             return
         }
         val sel = et.selectionStart.coerceIn(0, t.length)
@@ -1927,21 +1997,24 @@ class DaftariKeyboardService : InputMethodService() {
                 tokens = all
             }
         }
+        val composing = runCatching { ic.getComposingText()?.toString() }.getOrNull().orEmpty().trim()
+        val echo = if (composing.isNotEmpty()) composing else current
         val lng = lang
         val key = lng + "|" + tokens.takeLast(3).joinToString(" ") + "|" + current
         val cached = synchronized(sugCache) { sugCache[key] }
         if (cached != null) {
-            showSuggestions(cached)
+            showSuggestions(cached, echo)
             return
         }
         val gen = ++sugGen
         val toks = tokens.takeLast(3)
+        val echoNow = echo
         bg.execute {
             val res = runCatching { KbLearn.suggest(this, lng, toks, current) }.getOrDefault(emptyList())
             handler.post {
                 if (gen == sugGen && page == "letters" && lang == lng) {
                     synchronized(sugCache) { sugCache[key] = res }
-                    showSuggestions(res)
+                    showSuggestions(res, echoNow)
                 }
             }
         }
@@ -2119,9 +2192,7 @@ class DaftariKeyboardService : InputMethodService() {
                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                 )
                 ss.setSpan(
-                    android.text.style.ForegroundColorSpan(
-                        if (night) 0xFFA8A8A8.toInt() else 0xFF888888.toInt()
-                    ),
+                    android.text.style.ForegroundColorSpan(badgeColor),
                     0, badgeText.length,
                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                 )
@@ -2144,23 +2215,27 @@ class DaftariKeyboardService : InputMethodService() {
             label.length > 3 -> 0.86f
             else -> 1f
         }
+        val isCapsule = capsule
         val tv = BadgeTextView(this)
         tv.text = label
         tv.gravity = Gravity.CENTER
         tv.setTextColor(textColor)
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * factor)
-        tv.typeface = android.graphics.Typeface.create(
-            "sans-serif-medium", android.graphics.Typeface.NORMAL
-        )
+        tv.typeface = if (isCapsule) android.graphics.Typeface.DEFAULT_BOLD
+        else android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         tv.isSingleLine = true
         tv.maxLines = 1
         tv.includeFontPadding = false
         tv.setPadding(px(1f), 0, px(1f), 0)
         val bg = GradientDrawable().apply {
-            cornerRadius = px(6f).toFloat()
+            // ٥٫٥٢: الجديد = كبسول بحواف دائرية وإطار رمادي فاتح رفيع، والقديم = حواف ٦dp
+            cornerRadius = px(if (isCapsule) 16f else 6f).toFloat()
             setColor(if (special) specialColor else keyColor)
+            if (isCapsule) setStroke(px(1.1f).coerceAtLeast(1), keyStrokeColor)
         }
-        tv.background = RippleDrawable(ColorStateList.valueOf(0x332F6FED), bg, null)
+        tv.background = RippleDrawable(
+            ColorStateList.valueOf(if (isCapsule) 0x55FFFFFF else 0x332F6FED), bg, null
+        )
         tv.isClickable = true
         tv.isFocusable = false
         tv.setOnTouchListener { v, ev ->
@@ -2926,9 +3001,19 @@ class DaftariKeyboardService : InputMethodService() {
             KbPrefs.setHeight(this, next)
             rebuildKeeping("settings")
         }
+        row(
+            "شكل الكيبورد: " + if (KbPrefs.keyTheme(this) == "classic") "الكلاسيكي"
+            else "الجديد (كبسول داكن)"
+        ) {
+            KbPrefs.setKeyTheme(this, if (KbPrefs.keyTheme(this) == "classic") "capsule" else "classic")
+            rebuildKeeping("settings")
+        }
         toggleRow("شريط الاقتراحات", KbPrefs.suggestOn(this)) {
             KbPrefs.setSuggestOn(this, it)
             rebuildKeeping("settings")
+        }
+        toggleRow("فقاعة الحرف فوق الزر", KbPrefs.keyPreview(this)) {
+            KbPrefs.setKeyPreview(this, it)
         }
         toggleRow("الوضع السابق (٣ صفوف حروف)", KbPrefs.oldLayout(this)) {
             KbPrefs.setOldLayout(this, it)
@@ -2952,8 +3037,21 @@ class DaftariKeyboardService : InputMethodService() {
             rebuildKeeping("settings")
         }
         toggleRow("صوت الأزرار", KbPrefs.sound(this)) { KbPrefs.setSound(this, it) }
-        row("نوع صوت الأزرار: " + if (KbPrefs.soundStyle(this) == "tick") "طقطقة" else "نقرة") {
-            KbPrefs.setSoundStyle(this, if (KbPrefs.soundStyle(this) == "tick") "click" else "tick")
+        val soundName = when (KbPrefs.soundStyle(this)) {
+            "tick" -> "طقطقة"
+            "mech" -> "مفتاح ميكانيكي"
+            "soft" -> "خفيف"
+            else -> "نقرة حادة"
+        }
+        row("نوع صوت الأزرار: " + soundName) {
+            val next = when (KbPrefs.soundStyle(this)) {
+                "click" -> "tick"
+                "tick" -> "mech"
+                "mech" -> "soft"
+                else -> "click"
+            }
+            KbPrefs.setSoundStyle(this, next)
+            playKeySound()
             renderKeys()
         }
         row(
