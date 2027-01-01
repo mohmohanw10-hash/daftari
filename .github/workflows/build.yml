@@ -1,4 +1,4 @@
-name: Build Daftari 5.55 APK
+name: Build Daftari 5.56 APK
 
 on:
   workflow_dispatch:
@@ -15,25 +15,25 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Apply 5.55 source
+      - name: Apply 5.56 source
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          gh release download v5.55-patch -R "${{ github.repository }}" -p v555src2.tar.gz -O /tmp/v555src.tar.gz --clobber
-          echo "cd9f3690d4bdb4fba8ff2aaccc3096b2222c9b3ffff151a5bd451504ddf5892f  /tmp/v555src.tar.gz" | sha256sum -c -
-          tar -xzf /tmp/v555src.tar.gz -C .
-          grep -q 'versionName = "5.55"' app/build.gradle.kts
-          grep -q 'versionCode = 71' app/build.gradle.kts
-          test -f app/src/main/java/com/daftari/app/V555Guide.kt
-          test -f app/src/main/java/com/daftari/app/V555PhotoSheet.kt
-          test -f app/src/main/java/com/daftari/app/V555Ink.kt
-          grep -q 'v555GuideCards' app/src/main/java/com/daftari/app/Guide.kt
-          grep -q 'V555PhotoAttachSheet' app/src/main/java/com/daftari/app/QuickImageCaptureActivity.kt
-          grep -q 'photoNumbering' app/src/main/java/com/daftari/app/AppState.kt
-          grep -q 'drawTaperedInk' app/src/main/java/com/daftari/app/V535Image.kt
-          grep -q 'selectMode' app/src/main/java/com/daftari/app/NotesScreen.kt
-          echo "5.55 source applied"
+          gh release download v5.56-patch -R "${{ github.repository }}" -p v556src.tar.gz -O /tmp/v556src.tar.gz --clobber
+          echo "aa7faa09c4e53866b4c5683ce1f591b98abe942001705538f2f53192246dfc82  /tmp/v556src.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/v556src.tar.gz -C .
+          grep -q 'versionName = "5.56"' app/build.gradle.kts
+          grep -q 'versionCode = 72' app/build.gradle.kts
+          test -f app/src/main/java/com/daftari/app/V556Guide.kt
+          test -f app/src/main/java/com/daftari/app/V556Lines.kt
+          grep -q 'v556GuideCards' app/src/main/java/com/daftari/app/Guide.kt
+          grep -q 'photoInkBeautify' app/src/main/java/com/daftari/app/AppState.kt
+          grep -q 'photoAutoFit' app/src/main/java/com/daftari/app/AppState.kt
+          grep -q 'V556HandLines' app/src/main/java/com/daftari/app/V535Image.kt
+          grep -q 'captionBelow' app/src/main/java/com/daftari/app/Documents.kt
+          grep -q 'setPhotoAutoFit' app/src/main/java/com/daftari/app/SettingsScreen.kt
+          echo "5.56 source applied"
 
       - name: Save source into the repository
         continue-on-error: true
@@ -42,7 +42,7 @@ jobs:
           rm -rf keystore
           git add -A
           if git diff --cached --quiet; then echo "source already committed"; exit 0; fi
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.55) [skip ci]"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.56) [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME:-main}"
 
       - name: Set up JDK 17
@@ -81,23 +81,23 @@ jobs:
           echo "--- sha256 ---" >> build-info.txt
           sha256sum "$APK" >> build-info.txt
           cat build-info.txt
-          grep -q "versionName='5.55'" build-info.txt
-          grep -q "versionCode='71'" build-info.txt
+          grep -q "versionName='5.56'" build-info.txt
+          grep -q "versionCode='72'" build-info.txt
           grep -q "59ac98d2f5439d12af66bb22060d95cc215a1b927e1a4f8b8f70ac983ad67016" build-info.txt
-          cp "$APK" app/build/outputs/apk/debug/daftari-5.55-debug.apk
+          cp "$APK" app/build/outputs/apk/debug/daftari-5.56-debug.apk
 
-      - name: Ensure release v5.55-app
+      - name: Ensure release v5.56-app
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view v5.55-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.55-app -R "${{ github.repository }}" --title "Daftari 5.55" --notes "Daftari 5.55 (versionCode 71): Write on image button in the photo sheet opens the image editor before attaching; Add another photo button for multiple photos each with its own caption; each caption saved above its own photo with number (1,2,3) and a separator line; larger caption field; smooth tapered pen; notes list multi-select (Select in long-press menu) with bulk actions."
+          gh release view v5.56-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.56-app -R "${{ github.repository }}" --title "Daftari 5.56" --notes "Daftari 5.56 (versionCode 72): each photo caption now sits directly above its own image in order (caption 1, image 1, separator, caption 2, image 2) and is editable in the note; pen ends slightly tapered (65% floor) instead of hair-thin; a light tap makes a dot; auto handwriting beautify (smoothing, straightening near-straight strokes, uniform thickness) default on with a setting; auto-fit whole-image zoom default on with a setting; new handwriting-in-lines mode (write big, each stroke shrinks into a flowing RTL line with auto wrap and a new-line button) alongside the free pen."
 
-      - name: Upload APK to release v5.55-app
+      - name: Upload APK to release v5.56-app
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          ls -la app/build/outputs/apk/debug/daftari-5.55-debug.apk
-          sha256sum app/build/outputs/apk/debug/daftari-5.55-debug.apk
-          gh release upload v5.55-app app/build/outputs/apk/debug/daftari-5.55-debug.apk -R "${{ github.repository }}" --clobber
-          gh release upload v5.55-app build-info.txt -R "${{ github.repository }}" --clobber
+          ls -la app/build/outputs/apk/debug/daftari-5.56-debug.apk
+          sha256sum app/build/outputs/apk/debug/daftari-5.56-debug.apk
+          gh release upload v5.56-app app/build/outputs/apk/debug/daftari-5.56-debug.apk -R "${{ github.repository }}" --clobber
+          gh release upload v5.56-app build-info.txt -R "${{ github.repository }}" --clobber
