@@ -78,19 +78,6 @@ private fun pushDrawSample(list: MutableList<Offset>, p: Offset, minStep: Float 
     }
 }
 
-private fun buildThickStrokes(pts: List<Offset>, col: Int, t: Int): List<InkStroke> {
-    val out = ArrayList<InkStroke>()
-    out.add(InkStroke(pts, col))
-    for (k in 1 until t) {
-        val d = 0.0035f * k
-        val shifted = pts.map { p ->
-            Offset((p.x + d).coerceIn(0f, 1f), (p.y + d).coerceIn(0f, 1f))
-        }
-        out.add(InkStroke(shifted, col))
-    }
-    return out
-}
-
 /** ٥٫٥٤: مستطيل عرض الصورة على الشاشة (بيكسلات) لجوه مساحة الصورة — الصورة بتغطّي المساحة كلها (cover) فمفيش فراغ. */
 private data class ImgViewRect(val left: Float, val top: Float, val w: Float, val h: Float)
 
@@ -265,7 +252,7 @@ fun V535ImageEditScreen(
         scope.launch {
             val out = withContext(Dispatchers.IO) {
                 try {
-                    val done = V535Ink.bakeBitmap(src, strokes)
+                    val done = V555Ink.bake(src, strokes)
                     val f = File(
                         ImageAnnotate.shotsDir(context),
                         "note-img-" + System.currentTimeMillis() + ".png"
@@ -339,7 +326,18 @@ fun V535ImageEditScreen(
                                     val vr = imgViewRect(w, h, bm.width, bm.height, zoom, pan)
                                     fun norm(p: Offset) = imgToBmp(p, vr)
                                     val pts = ArrayList<Offset>()
-                                    pushDrawSample(pts, norm(down.position))
+                                    // ٥٫٥٥: تنعيم اللمس أثناء الرسم (فلتر خفيف) عشان الخط يطلع ملساء بلا تعرّجات
+                                    var filtered: Offset? = null
+                                    fun addPoint(raw: Offset) {
+                                        val fp = filtered ?: raw
+                                        val np = if (filtered == null) raw else Offset(
+                                            fp.x + (raw.x - fp.x) * 0.42f,
+                                            fp.y + (raw.y - fp.y) * 0.42f
+                                        )
+                                        filtered = np
+                                        pushDrawSample(pts, np, 0.0022f)
+                                    }
+                                    addPoint(norm(down.position))
                                     current = pts.toList()
                                     val pid = down.id
                                     down.consume()
@@ -352,16 +350,16 @@ fun V535ImageEditScreen(
                                             break
                                         }
                                         ch.historical.forEach { hst ->
-                                            pushDrawSample(pts, norm(hst.position))
+                                            addPoint(norm(hst.position))
                                         }
-                                        pushDrawSample(pts, norm(ch.position))
+                                        addPoint(norm(ch.position))
                                         current = pts.toList()
                                         ch.consume()
                                     }
                                     if (pts.isNotEmpty()) {
                                         val col = color
                                         val t = thick
-                                        strokes = strokes + buildThickStrokes(pts.toList(), col, t)
+                                        strokes = strokes + InkStroke(pts.toList(), col, width = 4f * t)
                                         edited = true
                                     }
                                     current = emptyList()
@@ -409,7 +407,10 @@ fun V535ImageEditScreen(
                 val penBmp = (cur.width / 170f).coerceAtLeast(3f)
                 val penScreen = (penBmp * (vr.w / cur.width.toFloat())).coerceAtLeast(1f)
                 if (mode != "crop") {
-                    drawInkMapped(strokes + listOf(InkStroke(current, color)), penScreen) { imgToScreen(it, vr) }
+                    drawTaperedInk(
+                        strokes + listOf(InkStroke(current, color, width = 4f * thick)),
+                        penScreen
+                    ) { imgToScreen(it, vr) }
                 } else {
                     val a = cropA
                     val c = cropB
@@ -610,7 +611,7 @@ fun V535ImageEditScreen(
             }
 
             EditIconBtn("↶") {
-                if (strokes.isNotEmpty()) strokes = strokes.dropLast(if (thick > 1) thick else 1)
+                if (strokes.isNotEmpty()) strokes = strokes.dropLast(1)
             }
             EditIconBtn("🗑") {
                 strokes = emptyList()

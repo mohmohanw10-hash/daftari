@@ -352,7 +352,7 @@ object V535Ink {
                 else -> androidx.compose.ui.geometry.Offset(p.y.coerceIn(0f, 1f), (1f - p.x).coerceIn(0f, 1f))
             }
         }
-        return InkStroke(pts, s.color)
+        return InkStroke(pts, s.color, s.width, s.kind)
     }
 
     fun cropStroke(s: InkStroke, x0: Float, y0: Float, x1: Float, y1: Float): InkStroke? {
@@ -363,7 +363,7 @@ object V535Ink {
             else androidx.compose.ui.geometry.Offset(((p.x - x0) / w).coerceIn(0f, 1f), ((p.y - y0) / h).coerceIn(0f, 1f))
         }
         if (pts.isEmpty()) return null
-        return InkStroke(pts, s.color)
+        return InkStroke(pts, s.color, s.width, s.kind)
     }
 
     /** رسم حبر على صورة نقطية بنفس أسلوب ImageAnnotate مع دعم سمك مختلف لكل خط (عبر تكرار الخطوط). */

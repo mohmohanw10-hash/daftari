@@ -62,6 +62,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -374,7 +375,8 @@ fun NotesTab(settings: Settings, signals: UiSignals) {
                         withContext(Dispatchers.IO) { Documents.restore(context, doc.id) }
                         reloadTick++
                     }
-                }
+                },
+                onReload = { reloadTick++ }
             )
         }
     }
@@ -441,7 +443,8 @@ private fun NotesList(
     onManageFolders: () -> Unit,
     onDelete: (Doc) -> Unit,
     onUndoDelete: (Doc) -> Unit,
-    onTogglePin: (Doc) -> Unit = {}
+    onTogglePin: (Doc) -> Unit = {},
+    onReload: () -> Unit = {}
 ) {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -472,6 +475,80 @@ private fun NotesList(
             if (r == SnackbarResult.ActionPerformed) onUndoDelete(doc)
         }
     }
+
+    // ٥٫٥٥: تحديد متعدد — الضغطة المطوّلة على أي ملاحظة فيها «☑️ تحديد»، وبعدها تعلّم أكتر من ملاحظة وتنفّذ عليهم إجراء
+    var selectMode by remember { mutableStateOf(false) }
+    val selected = remember { mutableStateListOf<String>() }
+    var bulkClassify by remember { mutableStateOf(false) }
+
+    fun exitSelect() {
+        selectMode = false
+        selected.clear()
+    }
+
+    fun startSelect(id: String) {
+        selectMode = true
+        if (!selected.contains(id)) selected.add(id)
+    }
+
+    fun toggleSelect(id: String) {
+        if (selected.contains(id)) selected.remove(id) else selected.add(id)
+        if (selected.isEmpty()) selectMode = false
+    }
+
+    fun bulkSave(transform: (Doc) -> Doc) {
+        val ids = selected.toSet()
+        val targets = docs.filter { it.id in ids }
+        if (targets.isEmpty()) {
+            exitSelect()
+            return
+        }
+        exitSelect()
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                for (d in targets) {
+                    runCatching { Documents.save(context, transform(d)) }
+                }
+            }
+            onReload()
+        }
+    }
+
+    fun bulkDelete() {
+        val ids = selected.toSet()
+        val targets = docs.filter { it.id in ids }
+        if (targets.isEmpty()) {
+            exitSelect()
+            return
+        }
+        exitSelect()
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                for (d in targets) runCatching { Documents.trash(context, d.id) }
+            }
+            onReload()
+            val r = snackbar.showSnackbar(
+                message = "${targets.size} ملاحظات اتنقلوا للسلة",
+                actionLabel = "تراجع",
+                duration = SnackbarDuration.Short
+            )
+            if (r == SnackbarResult.ActionPerformed) {
+                withContext(Dispatchers.IO) {
+                    for (d in targets) runCatching { Documents.restore(context, d.id) }
+                }
+                onReload()
+            }
+        }
+    }
+
+    fun bulkText(): String {
+        val ids = selected.toSet()
+        return docs.filter { it.id in ids }.joinToString("\n\n――――――――\n\n") { d ->
+            (if (d.title.isNotBlank()) d.displayTitle + "\n" else "") + d.plainText
+        }
+    }
+
+    BackHandler(enabled = selectMode) { exitSelect() }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -589,6 +666,86 @@ private fun NotesList(
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 )
             }
+            if (selectMode) {
+                val selDocs = docs.filter { it.id in selected }
+                val allPinned = selDocs.isNotEmpty() && selDocs.all { it.pinned }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "المحدد: ${v555Digits(selected.size)}",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = {
+                                if (selected.size >= filtered.size && filtered.isNotEmpty()) selected.clear()
+                                else {
+                                    selected.clear()
+                                    filtered.forEach { selected.add(it.id) }
+                                }
+                            }) {
+                                Text(
+                                    if (selected.size >= filtered.size && filtered.isNotEmpty()) "إلغاء الكل"
+                                    else "تحديد الكل"
+                                )
+                            }
+                            TextButton(onClick = { exitSelect() }) { Text("✕ إلغاء") }
+                        }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BulkActBtn(if (allPinned) "📍 إلغاء التثبيت" else "📌 تثبيت") {
+                                val pin = !allPinned
+                                bulkSave { it.copy(pinned = pin) }
+                            }
+                            BulkActBtn("🏷 تصنيف") { bulkClassify = true }
+                            BulkActBtn("📋 نسخ النصوص") {
+                                val t = bulkText()
+                                exitSelect()
+                                if (t.isNotBlank()) Exporter.copy(context, t)
+                            }
+                            BulkActBtn("📤 مشاركة النصوص") {
+                                val t = bulkText()
+                                exitSelect()
+                                if (t.isNotBlank()) Exporter.shareText(context, t)
+                            }
+                            BulkActBtn("🗑 حذف") { bulkDelete() }
+                        }
+                    }
+                }
+            }
+            if (bulkClassify) {
+                val first = docs.firstOrNull { it.id in selected }
+                if (first != null) {
+                    NoteClassifyDialog(
+                        doc = first,
+                        folders = folders,
+                        allTags = remember { allNoteTags(context) },
+                        onDismiss = { bulkClassify = false },
+                        onFolder = { f ->
+                            bulkClassify = false
+                            bulkSave { it.copy(folder = f) }
+                        },
+                        onColor = { c ->
+                            bulkClassify = false
+                            bulkSave { it.copy(color = c) }
+                        },
+                        onTags = { list ->
+                            bulkClassify = false
+                            bulkSave { it.copy(tags = (it.tags + list).distinct()) }
+                        }
+                    )
+                } else {
+                    bulkClassify = false
+                }
+            }
             if (optsOpen) {
                 NoteListOptionsDialog(
                     docs = inFolder,
@@ -657,7 +814,7 @@ private fun NotesList(
                         }
                     }
                     items(todayDocs, key = { "t_" + it.id }) { doc ->
-                        NoteSwipeCard(doc, query, listMode, onOpen, onRead, onTogglePin) { d -> deleteWithUndo(d) }
+                        NoteSwipeCard(doc, query, listMode, onOpen, onRead, onTogglePin, selectMode, selected.contains(doc.id), onToggleSelect = { toggleSelect(doc.id) }, onSelect = { startSelect(doc.id) }) { d -> deleteWithUndo(d) }
                     }
                     for (fk in futureKeys) {
                         item(key = "h_" + fk) {
@@ -668,7 +825,7 @@ private fun NotesList(
                             )
                         }
                         items(filtered.filter { NoteDates.docKey(it) == fk }, key = { "f_" + fk + "_" + it.id }) { doc ->
-                            NoteSwipeCard(doc, query, listMode, onOpen, onRead, onTogglePin) { d -> deleteWithUndo(d) }
+                            NoteSwipeCard(doc, query, listMode, onOpen, onRead, onTogglePin, selectMode, selected.contains(doc.id), onToggleSelect = { toggleSelect(doc.id) }, onSelect = { startSelect(doc.id) }) { d -> deleteWithUndo(d) }
                         }
                     }
                     if (pastDocs.isNotEmpty()) {
@@ -680,7 +837,7 @@ private fun NotesList(
                             )
                         }
                         items(pastDocs, key = { "p_" + it.id }) { doc ->
-                            NoteSwipeCard(doc, query, listMode, onOpen, onRead, onTogglePin) { d -> deleteWithUndo(d) }
+                            NoteSwipeCard(doc, query, listMode, onOpen, onRead, onTogglePin, selectMode, selected.contains(doc.id), onToggleSelect = { toggleSelect(doc.id) }, onSelect = { startSelect(doc.id) }) { d -> deleteWithUndo(d) }
                         }
                     }
                 }
@@ -705,6 +862,22 @@ private fun NotesList(
     }
 }
 
+@Composable
+private fun BulkActBtn(label: String, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.clickable { onClick() }
+    ) {
+        Text(
+            label,
+            fontSize = 12.sp,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+        )
+    }
+}
+
 private fun dateHeaderLabel(key: String, today: String): String {
     val c = NoteDates.calOf(key)
     val t = NoteDates.calOf(today)
@@ -720,9 +893,13 @@ private fun NoteSwipeCard(
     onOpen: (Doc) -> Unit,
     onRead: (Doc) -> Unit,
     onTogglePin: (Doc) -> Unit,
+    selectMode: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelect: () -> Unit = {},
+    onSelect: () -> Unit = {},
     onDelete: (Doc) -> Unit
 ) {
-    SwipeToDeleteRow(key = doc.id, onDelete = { onDelete(doc) }) {
+    SwipeToDeleteRow(key = doc.id, enabled = !selectMode, onDelete = { onDelete(doc) }) {
         if (listMode == "dots") {
             DotNoteRow(
                 doc = doc,
@@ -730,7 +907,11 @@ private fun NoteSwipeCard(
                 onOpen = { onOpen(doc) },
                 onRead = { onRead(doc) },
                 onDelete = { onDelete(doc) },
-                onTogglePin = { onTogglePin(doc) }
+                onTogglePin = { onTogglePin(doc) },
+                selectMode = selectMode,
+                selected = selected,
+                onToggleSelect = onToggleSelect,
+                onSelect = onSelect
             )
         } else {
             LineNoteCard(
@@ -739,7 +920,11 @@ private fun NoteSwipeCard(
                 onOpen = { onOpen(doc) },
                 onRead = { onRead(doc) },
                 onDelete = { onDelete(doc) },
-                onTogglePin = { onTogglePin(doc) }
+                onTogglePin = { onTogglePin(doc) },
+                selectMode = selectMode,
+                selected = selected,
+                onToggleSelect = onToggleSelect,
+                onSelect = onSelect
             )
         }
     }
@@ -751,6 +936,7 @@ private fun NoteSwipeCard(
 @Composable
 private fun SwipeToDeleteRow(
     key: String,
+    enabled: Boolean = true,
     onDelete: () -> Unit,
     content: @Composable () -> Unit
 ) {
@@ -769,18 +955,20 @@ private fun SwipeToDeleteRow(
                     Color.Transparent
                 }
             )
-            .pointerInput(key) {
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        val passed = abs(offset) > threshold
-                        offset = 0f
-                        if (passed) onDelete()
-                    },
-                    onDragCancel = { offset = 0f }
-                ) { _, dragAmount ->
-                    offset += dragAmount
-                }
-            }
+            .then(
+                if (enabled) Modifier.pointerInput(key) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            val passed = abs(offset) > threshold
+                            offset = 0f
+                            if (passed) onDelete()
+                        },
+                        onDragCancel = { offset = 0f }
+                    ) { _, dragAmount ->
+                        offset += dragAmount
+                    }
+                } else Modifier
+            )
             .offset { IntOffset(offset.roundToInt(), 0) }
     ) {
         content()
@@ -795,7 +983,11 @@ private fun LineNoteCard(
     onOpen: () -> Unit,
     onRead: () -> Unit,
     onDelete: () -> Unit,
-    onTogglePin: () -> Unit
+    onTogglePin: () -> Unit,
+    selectMode: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelect: () -> Unit = {},
+    onSelect: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -805,14 +997,19 @@ private fun LineNoteCard(
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(
-                onClick = onOpen,
+                onClick = { if (selectMode) onToggleSelect() else onOpen() },
                 onLongClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    noteMenu = true
+                    if (selectMode) {
+                        onToggleSelect()
+                    } else {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        noteMenu = true
+                    }
                 }
             ),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
+            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.surfaceVariant
         )
     ) {
         Column {
@@ -826,6 +1023,9 @@ private fun LineNoteCard(
             }
             Column(Modifier.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (selectMode) {
+                        Text(if (selected) "☑️ " else "⬜ ", style = MaterialTheme.typography.titleMedium)
+                    }
                     Text(
                         doc.displayTitle,
                         style = MaterialTheme.typography.titleMedium,
@@ -872,7 +1072,8 @@ private fun LineNoteCard(
         doc = doc,
         onDismiss = { noteMenu = false },
         onTogglePin = onTogglePin,
-        onDelete = onDelete
+        onDelete = onDelete,
+        onSelect = onSelect
     )
     }
 }
@@ -885,7 +1086,11 @@ private fun DotNoteRow(
     onOpen: () -> Unit,
     onRead: () -> Unit,
     onDelete: () -> Unit,
-    onTogglePin: () -> Unit
+    onTogglePin: () -> Unit,
+    selectMode: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelect: () -> Unit = {},
+    onSelect: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -895,16 +1100,26 @@ private fun DotNoteRow(
         Row(
             Modifier
                 .fillMaxWidth()
+                .background(
+                    if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+                )
                 .combinedClickable(
-                    onClick = onOpen,
+                    onClick = { if (selectMode) onToggleSelect() else onOpen() },
                     onLongClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        noteMenu = true
+                        if (selectMode) {
+                            onToggleSelect()
+                        } else {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            noteMenu = true
+                        }
                     }
                 )
                 .padding(vertical = 8.dp, horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (selectMode) {
+                Text(if (selected) "☑️ " else "⬜ ", style = MaterialTheme.typography.bodyLarge)
+            }
             Box(
                 Modifier
                     .size(10.dp)
@@ -956,7 +1171,8 @@ private fun DotNoteRow(
         doc = doc,
         onDismiss = { noteMenu = false },
         onTogglePin = onTogglePin,
-        onDelete = onDelete
+        onDelete = onDelete,
+        onSelect = onSelect
     )
     }
 }
@@ -970,10 +1186,18 @@ private fun NoteLongPressMenu(
     doc: Doc,
     onDismiss: () -> Unit,
     onTogglePin: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onSelect: () -> Unit = {}
 ) {
     val context = LocalContext.current
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(
+            text = { Text("☑️ تحديد") },
+            onClick = {
+                onDismiss()
+                onSelect()
+            }
+        )
         DropdownMenuItem(
             text = { Text("📤 مشاركة النص") },
             onClick = {

@@ -281,6 +281,10 @@ class Settings(ctx: Context) {
     var photoAskPlace by mutableStateOf(bool("photo_ask_place", true))
         private set
 
+    /** ٥٫٥٥: وصف الصورة فوق صورته برقمها (١، ٢، ٣…) وخط فاصل بين الصور — افتراضيًا مفعّل. */
+    var photoNumbering by mutableStateOf(bool("photo_numbering", true))
+        private set
+
     /** ٥٫٢٣: توقيت الجمل في التفريغ (كل سطر يدوس يشتغل من وقته). */
     var transcriptTimings by mutableStateOf(bool("transcript_timings", true))
         private set
@@ -863,6 +867,12 @@ class Settings(ctx: Context) {
     fun setPhotoAskPlace(v: Boolean) {
         photoAskPlace = v
         sp.edit().putBoolean("photo_ask_place", v).apply()
+    }
+
+    @JvmName("updatePhotoNumbering")
+    fun setPhotoNumbering(v: Boolean) {
+        photoNumbering = v
+        sp.edit().putBoolean("photo_numbering", v).apply()
     }
 
     @JvmName("updateTranscriptTimings")
