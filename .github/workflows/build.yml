@@ -1,4 +1,4 @@
-name: Build Daftari 5.53 APK
+name: Build Daftari 5.54 APK
 
 on:
   workflow_dispatch:
@@ -15,34 +15,30 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Apply 5.53 source (keyboard black expanding typed box over 3 toolbar buttons + mic/clock swap + compact copy/paste icons + wider capsule gaps + clear variants popup; image editor orientation fix, single rotate, one-row tools, smoother drawing; note image 3/4 + fullscreen)
+      - name: Apply 5.54 source (note image full width; image editor fills area with thin 3-icon top bar and simplified one-row tools; capture sheet after outside photo: add to existing/new note + caption + add)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          gh release download v5.53-patch2 -R "${{ github.repository }}" -p v553src.tar.gz -O /tmp/v553src.tar.gz --clobber
-          echo "f6ecc775100e45c74aae94067be7174845c0658547b04ac3c426acd405b23eb4  /tmp/v553src.tar.gz" | sha256sum -c -
-          tar -xzf /tmp/v553src.tar.gz -C .
-          grep -q 'versionName = "5.53"' app/build.gradle.kts
-          grep -q 'versionCode = 69' app/build.gradle.kts
-          test -f app/src/main/java/com/daftari/app/V553Guide.kt
-          grep -q 'v553GuideCards' app/src/main/java/com/daftari/app/Guide.kt
-          grep -q 'v552GuideCards' app/src/main/java/com/daftari/app/Guide.kt
-          grep -q 'fun echoExpand' app/src/main/java/com/daftari/app/V545Keyboard.kt
-          grep -q 'fun wideGaps' app/src/main/java/com/daftari/app/V545Keyboard.kt
-          grep -q 'updateEchoExpanded' app/src/main/java/com/daftari/app/V545Keyboard.kt
-          grep -q 'setEchoCoverHidden' app/src/main/java/com/daftari/app/V545Keyboard.kt
-          grep -q 'InsetDrawable' app/src/main/java/com/daftari/app/V545Keyboard.kt
-          grep -q '0xFF3F72D6' app/src/main/java/com/daftari/app/V545Keyboard.kt
-          grep -q 'applyExif' app/src/main/java/com/daftari/app/Platform.kt
-          grep -q 'pushDrawSample' app/src/main/java/com/daftari/app/V535Image.kt
-          grep -q 'BoxWithConstraints' app/src/main/java/com/daftari/app/V535Image.kt
+          gh release download v5.54-patch -R "${{ github.repository }}" -p v554src.tar.gz -O /tmp/v554src.tar.gz --clobber
+          echo "c97cbf352929fcfa2798a446822e7d33fb3a7e63d6389276b59469706bb7503d  /tmp/v554src.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/v554src.tar.gz -C .
+          grep -q 'versionName = "5.54"' app/build.gradle.kts
+          grep -q 'versionCode = 70' app/build.gradle.kts
+          test -f app/src/main/java/com/daftari/app/V554Guide.kt
+          test -f app/src/main/java/com/daftari/app/V554PhotoSheet.kt
+          grep -q 'v554GuideCards' app/src/main/java/com/daftari/app/Guide.kt
+          grep -q 'V554PhotoAttachSheet' app/src/main/java/com/daftari/app/QuickImageCaptureActivity.kt
+          grep -q 'V554PhotoAttachSheet' app/src/main/java/com/daftari/app/V554PhotoSheet.kt
+          grep -q 'photoAskPlace' app/src/main/java/com/daftari/app/AppState.kt
+          grep -q 'drawInkMapped' app/src/main/java/com/daftari/app/V535Image.kt
+          grep -q 'fitRatioOf' app/src/main/java/com/daftari/app/V535Image.kt
           grep -q 'NoteImageFull' app/src/main/java/com/daftari/app/ImageAnnotate.kt
           grep -q 'NoteImageFull' app/src/main/java/com/daftari/app/ReaderScreen.kt
-          grep -q 'R537Chunk.Img(b)' app/src/main/java/com/daftari/app/ReaderScreen.kt
-          grep -q '٥٫٥٣: الجديد' app/src/main/java/com/daftari/app/SettingsScreen.kt
-          grep -q 'دفتري ٥٫٥٣' app/src/main/java/com/daftari/app/SettingsScreen.kt
-          echo "5.53 source applied"
+          ! grep -q 'fillMaxWidth(0.75f)' app/src/main/java/com/daftari/app/ImageAnnotate.kt
+          grep -q '٥٫٥٤: الجديد' app/src/main/java/com/daftari/app/SettingsScreen.kt
+          grep -q 'دفتري ٥٫٥٤' app/src/main/java/com/daftari/app/SettingsScreen.kt
+          echo "5.54 source applied"
 
       - name: Save source into the repository
         if: ${{ github.event_name == 'workflow_dispatch' }}
@@ -52,7 +48,7 @@ jobs:
           rm -rf keystore
           git add -A
           if git diff --cached --quiet; then echo "source already committed"; exit 0; fi
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.53 fix) [skip ci]"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.54) [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME:-main}"
 
       - name: Set up JDK 17
@@ -97,8 +93,8 @@ jobs:
           echo "--- sha256 ---" >> build-info.txt
           sha256sum "$APK" >> build-info.txt
           cat build-info.txt
-          grep -q "versionName='5.53'" build-info.txt
-          grep -q "versionCode='69'" build-info.txt
+          grep -q "versionName='5.54'" build-info.txt
+          grep -q "versionCode='70'" build-info.txt
           grep -q "59ac98d2f5439d12af66bb22060d95cc215a1b927e1a4f8b8f70ac983ad67016" build-info.txt
 
       - name: Verify the keyboard IME service is in the APK
@@ -133,20 +129,20 @@ jobs:
           echo "clean: PDFBox resources are packaged"
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/daftari-5.53-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/daftari-5.54-debug.apk
 
-      - name: Ensure release v5.53-app
+      - name: Ensure release v5.54-app
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view v5.53-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.53-app -R "${{ github.repository }}" --title "Daftari 5.53" --notes "Daftari 5.53 (versionCode 69): keyboard middle typed-text slot is plain black with white text and expands over paste/clipboard/last-clips buttons while typing (mic stays visible; new setting); mic and last-clips buttons swapped; copy/paste are compact icon-only buttons; wider capsule key gaps (same touch cells and letter font); clearer dark long-press alternates popup. Image editor: EXIF orientation fix (camera photos open upright), drawing and save stay in the chosen orientation, top toolbar never covered, single 90-degree rotate button, back/save in top bar, all tools in one compact bottom row, higher touch sensitivity with interpolated strokes. Note images shown at ~3/4 width and open full screen on tap (note view and reader)."
+          gh release view v5.54-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.54-app -R "${{ github.repository }}" --title "Daftari 5.54" --notes "Daftari 5.54 (versionCode 70): note images span the full note width (almost no side margin, so bigger and ~33% taller) and still open fullscreen on tap. Image editor fills all space between the toolbars (no black bands), top bar is a thin strip with 3 icon-only buttons (back, rotate, save), bottom row simplified: crop is its own button (tap to arm, tap again to apply), one draw/move toggle button, thickness shows just the value (thin/medium/thick), zoom shows just the percentage, plus a fit-whole-image zoom option. After taking a photo from outside the app (notification toolbar / camera or gallery widget) a bottom sheet asks where to put it: new note with optional title, or existing note (search + list), optional photo caption, and an Add button - handled without opening the app screens; dismissing still saves as a new note. New setting: photo placement sheet on/off."
 
-      - name: Upload APK to release v5.53-app
+      - name: Upload APK to release v5.54-app
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          ls -la app/build/outputs/apk/debug/daftari-5.53-debug.apk
-          sha256sum app/build/outputs/apk/debug/daftari-5.53-debug.apk
-          gh release upload v5.53-app app/build/outputs/apk/debug/daftari-5.53-debug.apk -R "${{ github.repository }}" --clobber
-          gh release upload v5.53-app build-info.txt -R "${{ github.repository }}" --clobber
+          ls -la app/build/outputs/apk/debug/daftari-5.54-debug.apk
+          sha256sum app/build/outputs/apk/debug/daftari-5.54-debug.apk
+          gh release upload v5.54-app app/build/outputs/apk/debug/daftari-5.54-debug.apk -R "${{ github.repository }}" --clobber
+          gh release upload v5.54-app build-info.txt -R "${{ github.repository }}" --clobber
