@@ -15,7 +15,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Apply 5.54 source (note image full width; image editor fills area with thin 3-icon top bar and simplified one-row tools; capture sheet after outside photo: add to existing/new note + caption + add)
+      - name: Apply 5.54 source (note image full width; image editor fills area with thin 3-icon top bar and simplified one-row tools; capture sheet after outside photo - add to existing/new note + caption + add)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
