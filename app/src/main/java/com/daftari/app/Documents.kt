@@ -64,7 +64,11 @@ data class Block(
     /** ٥٫٢٣: نص الصورة المستخرج بالقراءة التلقائية (OCR) — بيتعدّل ويتنسخ ويتفتش فى البحث. */
     val ocrText: String = "",
     /** ٥٫٢٤: نص تفريغ المقطع الصوتي (من زر «تفريغ» على المقطع). */
-    val transcript: String = ""
+    val transcript: String = "",
+    /** ٥٫٥٦: وصف الصورة — نص عادي ملزوق بالصورة نفسها (فوقها برقمها افتراضيًا، أو تحتها). */
+    val caption: String = "",
+    /** ٥٫٥٦: الوصف تحت الصورة مش فوقها (وضع من غير ترقيم). */
+    val captionBelow: Boolean = false
 ) {
     val text: String get() = SpanOps.text(spans)
 
@@ -120,16 +124,22 @@ data class Doc(
     val keptUntil: Long = 0L
 ) {
     val plainText: String
-        get() = blocks.filter {
-            it.type != BlockType.AUDIO && it.type != BlockType.IMAGE &&
-                it.type != BlockType.TABLE && it.type != BlockType.PDF &&
-                it.type != BlockType.INK && it.type != BlockType.ANCHOR
+        get() {
+            val body = blocks.filter {
+                it.type != BlockType.AUDIO && it.type != BlockType.IMAGE &&
+                    it.type != BlockType.TABLE && it.type != BlockType.PDF &&
+                    it.type != BlockType.INK && it.type != BlockType.ANCHOR
+            }
+                .joinToString("\n") { b ->
+                    if (b.type == BlockType.CHECK) (if (b.checked) "☑ " else "☐ ") + b.text else b.text
+                } +
+                blocks.filter { it.type == BlockType.TABLE }
+                    .joinToString("\n") { b -> b.rows.joinToString(" | ") { it.joinToString(" ") } }
+            // ٥٫٥٦: أوصاف الصور جزء من نص الملاحظة (بحث وتصدير ونسخ)
+            val caps = blocks.filter { it.type == BlockType.IMAGE && it.caption.isNotBlank() }
+                .joinToString("\n") { it.caption }
+            return if (caps.isBlank()) body else body + "\n" + caps
         }
-            .joinToString("\n") { b ->
-                if (b.type == BlockType.CHECK) (if (b.checked) "☑ " else "☐ ") + b.text else b.text
-            } +
-            blocks.filter { it.type == BlockType.TABLE }
-                .joinToString("\n") { b -> b.rows.joinToString(" | ") { it.joinToString(" ") } }
 
     val wordCount: Int
         get() {

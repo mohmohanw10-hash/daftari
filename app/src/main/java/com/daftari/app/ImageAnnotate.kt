@@ -280,13 +280,53 @@ fun ImageAnnotateScreen(
 }
 
 /** صورة جوه الملاحظة مع زر تعديل. */
+/** ٥٫٥٦: وصف الصورة — نص عادي فوق الصورة (أو تحتها)، ويتعدّل مباشرة لو المحرر في وضع التعديل. */
+@Composable
+private fun ImageCaptionView(
+    block: Block,
+    editable: Boolean,
+    onChange: (String) -> Unit
+) {
+    var draft by remember(block.id, block.caption) { mutableStateOf(block.caption) }
+    // ٥٫٥٦: الخانة تفضل ظاهرة طول ما ليها محتوى (ولو المستخدم مسحها تختفي بعد الخروج)
+    var keep by remember(block.id) { mutableStateOf(block.caption.isNotBlank()) }
+    if (!editable) {
+        Text(
+            block.caption,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp)
+        )
+        return
+    }
+    if (!keep) return
+    OutlinedTextField(
+        value = draft,
+        onValueChange = { v ->
+            draft = v
+            onChange(v)
+        },
+        textStyle = dirTextStyle(draft).copy(fontSize = 16.sp, lineHeight = 24.sp),
+        placeholder = { Text("وصف الصورة (اختياري)") },
+        minLines = 1,
+        maxLines = 4,
+        modifier = Modifier
+            .keepInViewOnFocus()
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 4.dp)
+    )
+}
+
 @Composable
 fun AnnotatedImageBlockView(
     block: Block,
     onAnnotate: () -> Unit,
     onExtractText: () -> Unit = {},
     onRemove: () -> Unit,
-    onSaveOcr: (String) -> Unit = {}
+    onSaveOcr: (String) -> Unit = {},
+    captionEditable: Boolean = false,
+    onCaptionChange: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     var editingOcr by remember(block.id) { mutableStateOf(false) }
@@ -299,7 +339,14 @@ fun AnnotatedImageBlockView(
         )
     ) {
         Column(Modifier.padding(2.dp)) {
+            // ٥٫٥٦: وصف الصورة ملزوق بيها — فوقها (أو تحتها) مباشرة، ويتعدّل من محرر الملاحظة
+            if (block.caption.isNotBlank() && !block.captionBelow) {
+                ImageCaptionView(block, captionEditable, onCaptionChange)
+            }
             NoteImageFull(block)
+            if (block.caption.isNotBlank() && block.captionBelow) {
+                ImageCaptionView(block, captionEditable, onCaptionChange)
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     (if (block.annotatedPath.isNotBlank()) "✍ " else "🖼 ") +

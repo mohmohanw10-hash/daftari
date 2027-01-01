@@ -377,7 +377,13 @@ fun ReaderScreenLegacy(doc: Doc, onClose: () -> Unit, initialQuery: String? = nu
                             is R537Chunk.Img -> {
                                 val block = ch.block
                                 Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                    if (block.caption.isNotBlank() && !block.captionBelow) {
+                                        Text(block.caption, fontSize = (sizeSp - 2f).sp, color = skin.fg)
+                                    }
                                     NoteImageFull(block)
+                                    if (block.caption.isNotBlank() && block.captionBelow) {
+                                        Text(block.caption, fontSize = (sizeSp - 2f).sp, color = skin.fg)
+                                    }
                                     if (block.annotatedPath.isNotBlank()) {
                                         Text(
                                             "✍ عليها كتابة/رسم",
@@ -543,7 +549,13 @@ private fun ReaderBlockView(
 
         BlockType.IMAGE -> {
             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                if (block.caption.isNotBlank() && !block.captionBelow) {
+                    Text(block.caption, fontSize = (sizeSp - 2f).sp, color = skinFg)
+                }
                 NoteImageFull(block)
+                if (block.caption.isNotBlank() && block.captionBelow) {
+                    Text(block.caption, fontSize = (sizeSp - 2f).sp, color = skinFg)
+                }
                 if (block.annotatedPath.isNotBlank()) {
                     Text(
                         "✍ عليها كتابة/رسم",

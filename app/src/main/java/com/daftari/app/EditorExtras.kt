@@ -329,7 +329,9 @@ fun BlockRow(
     onEditInk: (Block) -> Unit = {},
     onExtractText: (Block) -> Unit = {},
     onSaveOcr: (Block, String) -> Unit = { _, _ -> },
-    onTranscribeAudio: (Block) -> Unit = {}
+    onTranscribeAudio: (Block) -> Unit = {},
+    captionEditable: Boolean = false,
+    onCaptionChange: (Block, String) -> Unit = { _, _ -> }
 ) {
     when (block.type) {
         BlockType.IMAGE -> AnnotatedImageBlockView(
@@ -337,7 +339,9 @@ fun BlockRow(
             onAnnotate = { onAnnotate(block) },
             onExtractText = { onExtractText(block) },
             onRemove = onDeleteBlock,
-            onSaveOcr = { text -> onSaveOcr(block, text) }
+            onSaveOcr = { text -> onSaveOcr(block, text) },
+            captionEditable = captionEditable,
+            onCaptionChange = { cap -> onCaptionChange(block, cap) }
         )
         BlockType.INK -> InkBlockView(
             block = block,

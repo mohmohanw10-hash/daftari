@@ -516,6 +516,11 @@ class EditorState(
         return added
     }
 
+    /** ٥٫٥٦: يحفظ وصف الصورة الملزوق بيها (فوقها أو تحتها) — نص عادي يتعدّل من محرر الملاحظة. */
+    fun setBlockCaption(id: String, caption: String) {
+        apply(doc.blocks.map { if (it.id == id) it.copy(caption = caption) else it }, false)
+    }
+
     /** ٥٫٢٣: يحفظ «نص الصورة» لمقطع صورة معيّن (من القراءة التلقائية أو التعديل). */
     fun setBlockOcr(id: String, text: String) {
         val clean = text.trim()

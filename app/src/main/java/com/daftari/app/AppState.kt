@@ -285,6 +285,14 @@ class Settings(ctx: Context) {
     var photoNumbering by mutableStateOf(bool("photo_numbering", true))
         private set
 
+    /** ٥٫٥٦: تحسين خط القلم تلقائيًا (تنعيم + تسوية الخطوط القريبة من الاستقامة + سماكة منتظمة) — افتراضيًا مفعّل. */
+    var photoInkBeautify by mutableStateOf(bool("photo_ink_beautify", true))
+        private set
+
+    /** ٥٫٥٦: وضع تلقائي في محرر الصورة — الصورة كلها ظاهرة (ملاءمة كاملة) من غير تكبير زيادة — افتراضيًا مفعّل. */
+    var photoAutoFit by mutableStateOf(bool("photo_auto_fit", true))
+        private set
+
     /** ٥٫٢٣: توقيت الجمل في التفريغ (كل سطر يدوس يشتغل من وقته). */
     var transcriptTimings by mutableStateOf(bool("transcript_timings", true))
         private set
@@ -873,6 +881,18 @@ class Settings(ctx: Context) {
     fun setPhotoNumbering(v: Boolean) {
         photoNumbering = v
         sp.edit().putBoolean("photo_numbering", v).apply()
+    }
+
+    @JvmName("updatePhotoInkBeautify")
+    fun setPhotoInkBeautify(v: Boolean) {
+        photoInkBeautify = v
+        sp.edit().putBoolean("photo_ink_beautify", v).apply()
+    }
+
+    @JvmName("updatePhotoAutoFit")
+    fun setPhotoAutoFit(v: Boolean) {
+        photoAutoFit = v
+        sp.edit().putBoolean("photo_auto_fit", v).apply()
     }
 
     @JvmName("updateTranscriptTimings")

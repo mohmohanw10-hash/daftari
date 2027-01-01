@@ -174,6 +174,29 @@ fun V535ImageEditScreen(
     var edited by remember { mutableStateOf(false) }
     var openMenu by remember { mutableStateOf("") }
     var areaPx by remember { mutableStateOf(IntSize.Zero) }
+    // ٥٫٥٦: إعدادات محرر الصورة — تحسين الخط تلقائيًا + الوضع التلقائي (ملاءمة الصورة كلها)
+    val settings = remember { Settings(context) }
+    val beautify = settings.photoInkBeautify
+    val autoFit = settings.photoAutoFit
+    var userZoomed by remember { mutableStateOf(false) }
+    // ٥٫٥٦: «كتابة باليد في سطور» — أعلى السطر الحالي ونقطة الإدراج من اليمين (٠..١)
+    var lineTop by remember { mutableStateOf(V556HandLines.TOP) }
+    var lineCursorX by remember { mutableStateOf(V556HandLines.RIGHT) }
+    var lineMarks by remember { mutableStateOf<List<Triple<Int, Float, Float>>>(emptyList()) }
+
+    fun resetLines() {
+        lineTop = V556HandLines.TOP
+        lineCursorX = V556HandLines.RIGHT
+        lineMarks = emptyList()
+    }
+
+    fun applyFitIfAuto(bm: Bitmap?) {
+        if (!autoFit || bm == null) return
+        if (areaPx.width > 0 && areaPx.height > 0) {
+            zoom = fitRatioOf(areaPx.width.toFloat(), areaPx.height.toFloat(), bm.width, bm.height)
+            pan = Offset.Zero
+        }
+    }
 
     val b = bmp
     if (b == null) {
@@ -198,8 +221,11 @@ fun V535ImageEditScreen(
             val out = Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
             bmp = out
             strokes = strokes.map { V535Ink.rotateStroke(it, 1) }
+            resetLines()
             zoom = 1f
             pan = Offset.Zero
+            userZoomed = false
+            applyFitIfAuto(out)
             cropA = null
             cropB = null
             mode = "draw"
@@ -234,8 +260,11 @@ fun V535ImageEditScreen(
         strokes = strokes.mapNotNull { V535Ink.cropStroke(it, x0, y0, x1, y1) }
         cropA = null
         cropB = null
+        resetLines()
         zoom = 1f
         pan = Offset.Zero
+        userZoomed = false
+        applyFitIfAuto(out)
         mode = "draw"
         edited = true
         ToastCompat.show(context, "اتقصّت الصورة")
@@ -252,7 +281,7 @@ fun V535ImageEditScreen(
         scope.launch {
             val out = withContext(Dispatchers.IO) {
                 try {
-                    val done = V555Ink.bake(src, strokes)
+                    val done = V555Ink.bake(src, strokes, beautify)
                     val f = File(
                         ImageAnnotate.shotsDir(context),
                         "note-img-" + System.currentTimeMillis() + ".png"
@@ -297,7 +326,15 @@ fun V535ImageEditScreen(
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .onSizeChanged { areaPx = it }
+                .onSizeChanged { sz ->
+                    areaPx = sz
+                    // ٥٫٥٦: الوضع التلقائي — أول ما المساحة تتعرف الصورة تظهر كلها بملاءمة كاملة
+                    val bm0 = bmp
+                    if (autoFit && !userZoomed && bm0 != null && sz.width > 0 && sz.height > 0) {
+                        zoom = fitRatioOf(sz.width.toFloat(), sz.height.toFloat(), bm0.width, bm0.height)
+                        pan = Offset.Zero
+                    }
+                }
                 .clipToBounds()
         ) {
             Canvas(
@@ -314,9 +351,10 @@ fun V535ImageEditScreen(
                                     val nz = (zoom * zoomChange).coerceIn(fr, 6f)
                                     zoom = nz
                                     pan = clampImgPan(nz, Offset(pan.x + panChange.x, pan.y + panChange.y), w, h, bm.width, bm.height)
+                                    userZoomed = true
                                 }
                             }
-                            "draw" -> Modifier.pointerInput(color, thick, bmp) {
+                            "draw", "lines" -> Modifier.pointerInput(color, thick, bmp, mode) {
                                 // ٥٫٥٣: رسم مباشر من أول لمسة + عينات تاريخية + تعبئة الفراغات = خط متصل وحساسية أعلى
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -359,8 +397,27 @@ fun V535ImageEditScreen(
                                     if (pts.isNotEmpty()) {
                                         val col = color
                                         val t = thick
-                                        strokes = strokes + InkStroke(pts.toList(), col, width = 4f * t)
-                                        edited = true
+                                        if (mode == "lines") {
+                                            // ٥٫٥٦: الكتابة الكبيرة تتصغّر وتترصّ في السطر المتدفق (RTL) مع التفاف تلقائي
+                                            val bmL = bmp
+                                            if (bmL != null) {
+                                                val res = V556HandLines.place(
+                                                    pts.toList(), bmL.width, bmL.height,
+                                                    col, t, lineTop, lineCursorX
+                                                )
+                                                val st = res.stroke
+                                                if (st != null) {
+                                                    lineMarks = lineMarks + Triple(strokes.size, lineTop, lineCursorX)
+                                                    strokes = strokes + st
+                                                    lineTop = res.lineTop
+                                                    lineCursorX = res.cursorX
+                                                    edited = true
+                                                }
+                                            }
+                                        } else {
+                                            strokes = strokes + InkStroke(pts.toList(), col, width = 4f * t)
+                                            edited = true
+                                        }
                                     }
                                     current = emptyList()
                                 }
@@ -409,8 +466,18 @@ fun V535ImageEditScreen(
                 if (mode != "crop") {
                     drawTaperedInk(
                         strokes + listOf(InkStroke(current, color, width = 4f * thick)),
-                        penScreen
-                    ) { imgToScreen(it, vr) }
+                        penScreen,
+                        { imgToScreen(it, vr) },
+                        beautify
+                    )
+                    if (mode == "lines" && current.isEmpty()) {
+                        // ٥٫٥٦: مؤشر مكان الكتابة في السطر (خط قصير + خط سفلي خفيف)
+                        val cTop = imgToScreen(Offset(lineCursorX, lineTop), vr)
+                        val cBot = imgToScreen(Offset(lineCursorX, lineTop + V556HandLines.LINE_H), vr)
+                        val cLeft = imgToScreen(Offset(V556HandLines.LEFT, lineTop + V556HandLines.LINE_H), vr)
+                        drawLine(Color(0x998CFFD0), cTop, cBot, strokeWidth = 2f)
+                        drawLine(Color(0x448CFFD0), cBot, cLeft, strokeWidth = 1.5f)
+                    }
                 } else {
                     val a = cropA
                     val c = cropB
@@ -475,6 +542,29 @@ fun V535ImageEditScreen(
                     ToastCompat.show(context, "اسحب بإصبعك للتحريك — والتكبير بإصبعين")
                 }
                 current = emptyList()
+            }
+
+            // ٥٫٥٦: وضع «كتابة باليد في سطور» — تكتب كبير بإصبعك وكل كلمة تتصغّر وتترصّ في سطر
+            EditChip(
+                label = if (mode == "lines") "✓ سطور" else "✍ سطور"
+            ) {
+                if (mode == "lines") {
+                    mode = "draw"
+                } else {
+                    mode = "lines"
+                    cropA = null
+                    cropB = null
+                    ToastCompat.show(context, "اكتب كبير بإصبعك — كل كلمة تتصغّر وتترصّ في سطر، و«سطر جديد» تنزّلها تحت")
+                }
+                current = emptyList()
+            }
+            if (mode == "lines") {
+                EditChip(label = "↵ سطر جديد") {
+                    val nl = V556HandLines.newLine(lineTop)
+                    lineTop = nl.first
+                    lineCursorX = nl.second
+                    current = emptyList()
+                }
             }
 
             EditChip(
@@ -576,6 +666,7 @@ fun V535ImageEditScreen(
                             ) else 1f
                             zoom = (zoom - 0.25f).coerceIn(fr, 6f)
                             pan = Offset.Zero
+                            userZoomed = true
                             openMenu = ""
                         }
                     )
@@ -584,12 +675,13 @@ fun V535ImageEditScreen(
                         onClick = {
                             zoom = (zoom + 0.25f).coerceAtMost(6f)
                             pan = Offset.Zero
+                            userZoomed = true
                             openMenu = ""
                         }
                     )
                     DropdownMenuItem(
                         text = { Text("الحجم الأصلي (١٠٠٪)") },
-                        onClick = { zoom = 1f; pan = Offset.Zero; openMenu = "" }
+                        onClick = { zoom = 1f; pan = Offset.Zero; userZoomed = true; openMenu = "" }
                     )
                     DropdownMenuItem(
                         text = { Text("ملاءمة كاملة (كل الصورة)") },
@@ -604,6 +696,29 @@ fun V535ImageEditScreen(
                                 )
                                 pan = Offset.Zero
                             }
+                            userZoomed = true
+                            openMenu = ""
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text((if (autoFit) "✓ " else "") + "وضع تلقائي: الصورة كلها ظاهرة")
+                        },
+                        onClick = {
+                            val next = !autoFit
+                            settings.click()
+                            settings.setPhotoAutoFit(next)
+                            userZoomed = false
+                            val bm = bmp
+                            if (bm != null && areaPx.width > 0 && areaPx.height > 0) {
+                                zoom = if (next) fitRatioOf(
+                                    areaPx.width.toFloat(),
+                                    areaPx.height.toFloat(),
+                                    bm.width,
+                                    bm.height
+                                ) else 1f
+                                pan = Offset.Zero
+                            }
                             openMenu = ""
                         }
                     )
@@ -611,11 +726,21 @@ fun V535ImageEditScreen(
             }
 
             EditIconBtn("↶") {
-                if (strokes.isNotEmpty()) strokes = strokes.dropLast(1)
+                if (strokes.isNotEmpty()) {
+                    val lastIdx = strokes.size - 1
+                    strokes = strokes.dropLast(1)
+                    val m = lineMarks.lastOrNull()
+                    if (m != null && m.first == lastIdx) {
+                        lineTop = m.second
+                        lineCursorX = m.third
+                        lineMarks = lineMarks.dropLast(1)
+                    }
+                }
             }
             EditIconBtn("🗑") {
                 strokes = emptyList()
                 current = emptyList()
+                resetLines()
             }
             EditIconBtn("↺") {
                 val orig = Images.load(block.imagePath, 2400)
@@ -625,8 +750,11 @@ fun V535ImageEditScreen(
                     current = emptyList()
                     zoom = 1f
                     pan = Offset.Zero
+                    userZoomed = false
+                    applyFitIfAuto(orig)
                     cropA = null
                     cropB = null
+                    resetLines()
                     mode = "draw"
                     edited = true
                     ToastCompat.show(context, "رجعت للصورة الأصلية")

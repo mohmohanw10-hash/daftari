@@ -75,39 +75,37 @@ object V555PhotoAttach {
 
     const val SEP = "――――――――――――――――"
 
-    private fun hasContent(doc: Doc): Boolean = doc.blocks.any { b ->
-        when (b.type) {
-            BlockType.PARAGRAPH, BlockType.HEADING, BlockType.BULLET, BlockType.NUMBERED, BlockType.CHECK -> b.text.isNotBlank()
-            else -> true
-        }
-    }
-
-    private fun imageBlocks(items: List<V555PhotoItem>, startNumber: Int, numbered: Boolean, leadSep: Boolean): List<Block> {
+    /**
+     * ٥٫٥٦: الوصف الملزوق بالصورة نفسها (فوقها برقمها) — مفيش فقرات نص بين الصور،
+     * عشان الترتيب في الملاحظة يفضل: «١) وصف» ← صورة ١ ← خط فاصل ← «٢) وصف» ← صورة ٢ …
+     * (محرر الملاحظة بيعرض النص كله فوق والوسائط تحته، فالوصف لازم يكون جوه الصورة نفسها.)
+     */
+    private fun imageBlocks(items: List<V555PhotoItem>, startNumber: Int, numbered: Boolean): List<Block> {
         val out = ArrayList<Block>()
-        if (numbered && leadSep) {
-            out.add(Block(type = BlockType.PARAGRAPH, spans = listOf(Span(SEP))))
-        }
         var num = startNumber
-        for ((idx, it) in items.withIndex()) {
+        for (it in items) {
             val cap = it.caption.trim()
             if (numbered) {
-                if (cap.isNotEmpty()) {
-                    out.add(
-                        Block(
-                            type = BlockType.PARAGRAPH,
-                            spans = listOf(Span(v555Digits(num) + ") " + cap))
-                        )
+                val text = if (cap.isEmpty()) "" else v555Digits(num) + ") " + cap
+                out.add(
+                    Block(
+                        type = BlockType.IMAGE,
+                        imagePath = it.path,
+                        imageName = it.name,
+                        caption = text,
+                        captionBelow = false
                     )
-                }
-                out.add(Block(type = BlockType.IMAGE, imagePath = it.path, imageName = it.name))
-                if (idx < items.size - 1) {
-                    out.add(Block(type = BlockType.PARAGRAPH, spans = listOf(Span(SEP))))
-                }
+                )
             } else {
-                out.add(Block(type = BlockType.IMAGE, imagePath = it.path, imageName = it.name))
-                if (cap.isNotEmpty()) {
-                    out.add(Block(type = BlockType.PARAGRAPH, spans = listOf(Span(cap))))
-                }
+                out.add(
+                    Block(
+                        type = BlockType.IMAGE,
+                        imagePath = it.path,
+                        imageName = it.name,
+                        caption = cap,
+                        captionBelow = true
+                    )
+                )
             }
             num++
         }
@@ -117,7 +115,7 @@ object V555PhotoAttach {
     /** ملاحظة جديدة فيها كل الصور (ووصف كل واحدة فوقها) — بيرجع عنوان الملاحظة. */
     fun newNote(ctx: Context, items: List<V555PhotoItem>, title: String): String {
         val numbered = Settings(ctx).photoNumbering
-        val blocks = imageBlocks(items, 1, numbered, false)
+        val blocks = imageBlocks(items, 1, numbered)
         val doc = Doc(title = title.trim(), blocks = blocks.ifEmpty { listOf(Block()) })
         val saved = Documents.save(ctx, doc)
         for (b in saved.blocks) {
@@ -133,7 +131,7 @@ object V555PhotoAttach {
         val doc = runCatching { Documents.load(ctx, docId) }.getOrNull() ?: return false
         val numbered = Settings(ctx).photoNumbering
         val existing = doc.blocks.count { it.type == BlockType.IMAGE }
-        val add = imageBlocks(items, existing + 1, numbered, hasContent(doc))
+        val add = imageBlocks(items, existing + 1, numbered)
         return try {
             Documents.save(ctx, doc.copy(blocks = doc.blocks + add, updatedAt = System.currentTimeMillis()))
             NoteWidgets.refreshFor(ctx, docId)
