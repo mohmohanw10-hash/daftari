@@ -21,7 +21,7 @@ jobs:
         run: |
           set -e
           gh release download v5.55-patch -R "${{ github.repository }}" -p v555src.tar.gz -O /tmp/v555src.tar.gz --clobber
-          echo "661b8cb19103a632134af40c56486b3faecbc875f4ec6abf7c65a25719158172  /tmp/v555src.tar.gz" | sha256sum -c -
+          echo "cd9f3690d4bdb4fba8ff2aaccc3096b2222c9b3ffff151a5bd451504ddf5892f  /tmp/v555src.tar.gz" | sha256sum -c -
           tar -xzf /tmp/v555src.tar.gz -C .
           grep -q 'versionName = "5.55"' app/build.gradle.kts
           grep -q 'versionCode = 71' app/build.gradle.kts
