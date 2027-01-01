@@ -103,7 +103,7 @@ object V555PhotoAttach {
                         imagePath = it.path,
                         imageName = it.name,
                         caption = cap,
-                        captionBelow = true
+                        captionBelow = false
                     )
                 )
             }

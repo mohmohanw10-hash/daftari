@@ -1322,21 +1322,8 @@ fun V538NoteHost(
                 val media = mediaNow()
                 if (media.isNotEmpty()) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = hPad, vertical = 4.dp)) {
-                        var imgSeen = 0
                         for (b in media) {
-                            // ٥٫٥٦: خط فاصل بين كل صورة واللي بعدها — والوصف بقى ملزوق بالصورة نفسها
-                            // فبقى الترتيب: وصف ١ ← صورة ١ ← خط ← وصف ٢ ← صورة ٢ …
-                            if (b.type == BlockType.IMAGE && imgSeen > 0 && settings.photoNumbering) {
-                                Text(
-                                    V555PhotoAttach.SEP,
-                                    color = muted,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 2.dp)
-                                )
-                            }
-                            if (b.type == BlockType.IMAGE) imgSeen++
+                            // ٥٫٥٧: مفيش خط فاصل — الترتيب: وصف فوق صورته ← صورته ← وصف اللي بعدها ← صورتها
                             BlockRow(
                                 block = b,
                                 active = false,

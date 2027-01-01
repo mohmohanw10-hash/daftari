@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,11 +43,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -280,16 +283,13 @@ fun ImageAnnotateScreen(
 }
 
 /** صورة جوه الملاحظة مع زر تعديل. */
-/** ٥٫٥٦: وصف الصورة — نص عادي فوق الصورة (أو تحتها)، ويتعدّل مباشرة لو المحرر في وضع التعديل. */
+/** ٥٫٥٧: وصف الصورة — نص عادي فوق الصورة مباشرة (أو تحتها)، يتعدّل بالضغط عليه لو المحرر في وضع التعديل. */
 @Composable
 private fun ImageCaptionView(
     block: Block,
     editable: Boolean,
     onChange: (String) -> Unit
 ) {
-    var draft by remember(block.id, block.caption) { mutableStateOf(block.caption) }
-    // ٥٫٥٦: الخانة تفضل ظاهرة طول ما ليها محتوى (ولو المستخدم مسحها تختفي بعد الخروج)
-    var keep by remember(block.id) { mutableStateOf(block.caption.isNotBlank()) }
     if (!editable) {
         Text(
             block.caption,
@@ -300,22 +300,41 @@ private fun ImageCaptionView(
         )
         return
     }
-    if (!keep) return
-    OutlinedTextField(
-        value = draft,
-        onValueChange = { v ->
-            draft = v
-            onChange(v)
-        },
-        textStyle = dirTextStyle(draft).copy(fontSize = 16.sp, lineHeight = 24.sp),
-        placeholder = { Text("وصف الصورة (اختياري)") },
-        minLines = 1,
-        maxLines = 4,
-        modifier = Modifier
-            .keepInViewOnFocus()
+    // ٥٫٥٧: حقل نص عادي من غير إطار (زي نص الملاحظة) — يتعدّل في مكانه فوق الصورة
+    var tv by remember(block.id) { mutableStateOf(TextFieldValue(block.caption)) }
+    LaunchedEffect(block.caption) {
+        if (tv.text != block.caption) tv = TextFieldValue(block.caption)
+    }
+    Box(
+        Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 4.dp)
-    )
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+    ) {
+        if (tv.text.isBlank()) {
+            Text(
+                "وصف الصورة (اختياري)",
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+                fontSize = 16.sp,
+                modifier = Modifier.padding(horizontal = 2.dp, vertical = 6.dp)
+            )
+        }
+        BasicTextField(
+            value = tv,
+            onValueChange = { v ->
+                tv = v
+                onChange(v.text)
+            },
+            textStyle = dirTextStyle(tv.text).copy(
+                fontSize = 16.sp,
+                lineHeight = 24.sp,
+                color = MaterialTheme.colorScheme.onSurface
+            ),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            modifier = Modifier
+                .keepInViewOnFocus()
+                .fillMaxWidth()
+        )
+    }
 }
 
 @Composable
@@ -331,6 +350,11 @@ fun AnnotatedImageBlockView(
     val context = LocalContext.current
     var editingOcr by remember(block.id) { mutableStateOf(false) }
     var ocrDraft by remember(block.id, block.ocrText) { mutableStateOf(block.ocrText) }
+    // ٥٫٥٧: الوصف يفضل ظاهر وهو بيتعدّل حتى لو اتمسح كله (يختفي بس لما تقفل الملاحظة)
+    var captionOpen by remember(block.id) { mutableStateOf(block.caption.isNotBlank()) }
+    LaunchedEffect(block.caption) {
+        if (block.caption.isNotBlank()) captionOpen = true
+    }
 
     ElevatedCard(
         modifier = Modifier.padding(vertical = 4.dp),
@@ -340,11 +364,11 @@ fun AnnotatedImageBlockView(
     ) {
         Column(Modifier.padding(2.dp)) {
             // ٥٫٥٦: وصف الصورة ملزوق بيها — فوقها (أو تحتها) مباشرة، ويتعدّل من محرر الملاحظة
-            if (block.caption.isNotBlank() && !block.captionBelow) {
+            if (captionOpen && !block.captionBelow) {
                 ImageCaptionView(block, captionEditable, onCaptionChange)
             }
             NoteImageFull(block)
-            if (block.caption.isNotBlank() && block.captionBelow) {
+            if (captionOpen && block.captionBelow) {
                 ImageCaptionView(block, captionEditable, onCaptionChange)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {

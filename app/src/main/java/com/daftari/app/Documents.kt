@@ -419,6 +419,8 @@ object DocJson {
             bo.put("anchorOffsetMs", b.anchorOffsetMs)
             bo.put("ocrText", b.ocrText)
             bo.put("transcript", b.transcript)
+            bo.put("caption", b.caption)
+            bo.put("captionBelow", b.captionBelow)
             if (b.rows.isNotEmpty()) {
                 val rowsArr = JSONArray()
                 for (row in b.rows) {
@@ -503,7 +505,9 @@ object DocJson {
                     annotation = bo.optString("annotation", ""),
                     anchorOffsetMs = bo.optLong("anchorOffsetMs", 0L),
                     ocrText = bo.optString("ocrText", ""),
-                    transcript = bo.optString("transcript", "")
+                    transcript = bo.optString("transcript", ""),
+                    caption = bo.optString("caption", ""),
+                    captionBelow = bo.optBoolean("captionBelow", false)
                 )
             )
         }

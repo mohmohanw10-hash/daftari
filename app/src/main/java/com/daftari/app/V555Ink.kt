@@ -86,53 +86,27 @@ private fun v556SmoothPass(pts: List<Offset>): List<Offset> {
 }
 
 /**
- * ٥٫٥٦: تحسين الخط — الخطوط القريبة من الاستقامة تتشد مستقيمة تمامًا (ولو قريبة من
- * الأفقي/الرأسي تتميل صح)، والمنحنيات تتنعّم ٣ مرات بنقط متساوية — «كأن خطاط كتبها».
+ * ٥٫٥٧: تحسين الخط — نسخة خفيفة: تنعيم بسيط مرة واحدة بس، ومن غير أي تسوية/فرد
+ * للخطوط المستقيمة (اللي كانت بتفرد سنان الحروف زي السين والشين والصاد) — شكل الحرف محفوظ.
  */
 private fun v556Beautify(pts: List<Offset>, fullW: Float): List<Offset> {
     if (pts.size < 3) return pts
     val total = v556PathLength(pts)
     if (total < 1e-3f) return pts
-    val a = pts.first()
-    val b = pts.last()
-    val chord = hypot(b.x - a.x, b.y - a.y)
-    if (chord > 0.42f * total) {
-        var maxDev = 0f
-        val dx = (b.x - a.x) / chord
-        val dy = (b.y - a.y) / chord
-        for (p in pts) {
-            val dev = abs((p.x - a.x) * dy - (p.y - a.y) * dx)
-            if (dev > maxDev) maxDev = dev
-        }
-        if (maxDev <= max(fullW * 0.35f, chord * 0.045f)) {
-            var e0 = a
-            var e1 = b
-            if (abs(e1.y - e0.y) <= max(fullW * 0.55f, chord * 0.06f)) {
-                val my = (e0.y + e1.y) / 2f
-                e0 = Offset(e0.x, my)
-                e1 = Offset(e1.x, my)
-            } else if (abs(e1.x - e0.x) <= max(fullW * 0.55f, chord * 0.06f)) {
-                val mx = (e0.x + e1.x) / 2f
-                e0 = Offset(mx, e0.y)
-                e1 = Offset(mx, e1.y)
-            }
-            return listOf(e0, e1)
-        }
-    }
-    var cur = v556Resample(pts, max(total / 48f, fullW * 0.35f))
-    repeat(3) { cur = v556SmoothPass(cur) }
+    var cur = v556Resample(pts, max(total / 64f, fullW * 0.18f))
+    cur = v556SmoothPass(cur)
     return cur
 }
 
 /**
- * ٥٫٥٦: السماكة — مع «تحسين الخط» منتظمة بالكامل من أول الخط لآخره،
+ * ٥٫٥٧: السماكة — مع «تحسين الخط» شبه منتظمة (٨٠٪–١٠٠٪) بأطراف مستدقة بخفة،
  * ومن غيره استدباق خفيف بس: الطرف يفضل ≥ ٦٥٪ من السمك (مش زي الشعر).
  */
 private fun v555Widths(pts: List<Offset>, fullW: Float, beautify: Boolean): FloatArray {
     val n = pts.size
     val w = FloatArray(n)
     if (n == 0) return w
-    if (beautify || n < 3) {
+    if (n < 3) {
         for (i in 0 until n) w[i] = fullW
         return w
     }
@@ -143,6 +117,18 @@ private fun v555Widths(pts: List<Offset>, fullW: Float, beautify: Boolean): Floa
     val total = cum[n - 1]
     if (total < 0.5f) {
         for (i in 0 until n) w[i] = fullW
+        return w
+    }
+    if (beautify) {
+        // ٥٫٥٧: سماكة شبه موحدة وأطراف مستدقة بخفة بس (بدون أطراف دايرة غليظة)
+        val bIn = min(total * 0.10f, fullW * 1.6f).coerceAtLeast(0.01f)
+        val bOut = min(total * 0.12f, fullW * 2.0f).coerceAtLeast(0.01f)
+        for (i in 0 until n) {
+            val s = cum[i]
+            val a = v555Ease(s / bIn)
+            val b = v555Ease((total - s) / bOut)
+            w[i] = fullW * (0.80f + 0.20f * min(a, b))
+        }
         return w
     }
     val taperIn = min(total * 0.20f, fullW * 3.5f).coerceAtLeast(0.01f)
@@ -244,11 +230,6 @@ fun DrawScope.drawTaperedInk(
         for (i in right.size - 1 downTo 0) path.lineTo(right[i].x, right[i].y)
         path.close()
         drawPath(path, color)
-        if (beautify && pts.isNotEmpty()) {
-            // ٥٫٥٦: طرف مستدير ناعم مع السماكة المنتظمة
-            drawCircle(color, fullW / 2f, pts.first())
-            drawCircle(color, fullW / 2f, pts.last())
-        }
     }
 }
 
@@ -288,10 +269,6 @@ object V555Ink {
             for (i in right.size - 1 downTo 0) path.lineTo(right[i].x, right[i].y)
             path.close()
             canvas.drawPath(path, paint)
-            if (beautify && pts.isNotEmpty()) {
-                canvas.drawCircle(pts.first().x, pts.first().y, fullW / 2f, paint)
-                canvas.drawCircle(pts.last().x, pts.last().y, fullW / 2f, paint)
-            }
         }
         return out
     }
