@@ -1,4 +1,4 @@
-name: Build Daftari 5.56 APK
+name: Build Daftari 5.57 APK
 
 on:
   workflow_dispatch:
@@ -15,25 +15,25 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Apply 5.56 source
+      - name: Apply 5.57 source
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          gh release download v5.56-patch -R "${{ github.repository }}" -p v556src.tar.gz -O /tmp/v556src.tar.gz --clobber
-          echo "aa7faa09c4e53866b4c5683ce1f591b98abe942001705538f2f53192246dfc82  /tmp/v556src.tar.gz" | sha256sum -c -
-          tar -xzf /tmp/v556src.tar.gz -C .
-          grep -q 'versionName = "5.56"' app/build.gradle.kts
-          grep -q 'versionCode = 72' app/build.gradle.kts
-          test -f app/src/main/java/com/daftari/app/V556Guide.kt
-          test -f app/src/main/java/com/daftari/app/V556Lines.kt
-          grep -q 'v556GuideCards' app/src/main/java/com/daftari/app/Guide.kt
-          grep -q 'photoInkBeautify' app/src/main/java/com/daftari/app/AppState.kt
-          grep -q 'photoAutoFit' app/src/main/java/com/daftari/app/AppState.kt
-          grep -q 'V556HandLines' app/src/main/java/com/daftari/app/V535Image.kt
-          grep -q 'captionBelow' app/src/main/java/com/daftari/app/Documents.kt
-          grep -q 'setPhotoAutoFit' app/src/main/java/com/daftari/app/SettingsScreen.kt
-          echo "5.56 source applied"
+          gh release download v5.57-patch -R "${{ github.repository }}" -p v557src.tar.gz -O /tmp/v557src.tar.gz --clobber
+          echo "0c9cf4a6433c5afebbb6b6b48ed77e24b62babe31858e7264333e89b258ebcc8  /tmp/v557src.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/v557src.tar.gz -C .
+          grep -q 'versionName = "5.57"' app/build.gradle.kts
+          grep -q 'versionCode = 73' app/build.gradle.kts
+          test -f app/src/main/java/com/daftari/app/V557Guide.kt
+          grep -q 'v557GuideCards' app/src/main/java/com/daftari/app/Guide.kt
+          grep -q 'bo.put("caption", b.caption)' app/src/main/java/com/daftari/app/Documents.kt
+          grep -q 'caption = bo.optString("caption", "")' app/src/main/java/com/daftari/app/Documents.kt
+          grep -q 'TextFieldValue(block.caption)' app/src/main/java/com/daftari/app/ImageAnnotate.kt
+          grep -q 'v557GuideCards' app/src/main/java/com/daftari/app/V557Guide.kt
+          grep -q 'BasicTextField' app/src/main/java/com/daftari/app/ImageAnnotate.kt
+          grep -q 'captionBelow = false' app/src/main/java/com/daftari/app/V555PhotoSheet.kt
+          echo "5.57 source applied"
 
       - name: Save source into the repository
         continue-on-error: true
@@ -42,7 +42,7 @@ jobs:
           rm -rf keystore
           git add -A
           if git diff --cached --quiet; then echo "source already committed"; exit 0; fi
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.56) [skip ci]"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.57) [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME:-main}"
 
       - name: Set up JDK 17
@@ -81,23 +81,23 @@ jobs:
           echo "--- sha256 ---" >> build-info.txt
           sha256sum "$APK" >> build-info.txt
           cat build-info.txt
-          grep -q "versionName='5.56'" build-info.txt
-          grep -q "versionCode='72'" build-info.txt
+          grep -q "versionName='5.57'" build-info.txt
+          grep -q "versionCode='73'" build-info.txt
           grep -q "59ac98d2f5439d12af66bb22060d95cc215a1b927e1a4f8b8f70ac983ad67016" build-info.txt
-          cp "$APK" app/build/outputs/apk/debug/daftari-5.56-debug.apk
+          cp "$APK" app/build/outputs/apk/debug/daftari-5.57-debug.apk
 
-      - name: Ensure release v5.56-app
+      - name: Ensure release v5.57-app
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view v5.56-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.56-app -R "${{ github.repository }}" --title "Daftari 5.56" --notes "Daftari 5.56 (versionCode 72): each photo caption now sits directly above its own image in order (caption 1, image 1, separator, caption 2, image 2) and is editable in the note; pen ends slightly tapered (65% floor) instead of hair-thin; a light tap makes a dot; auto handwriting beautify (smoothing, straightening near-straight strokes, uniform thickness) default on with a setting; auto-fit whole-image zoom default on with a setting; new handwriting-in-lines mode (write big, each stroke shrinks into a flowing RTL line with auto wrap and a new-line button) alongside the free pen."
+          gh release view v5.57-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.57-app -R "${{ github.repository }}" --title "Daftari 5.57" --notes "Daftari 5.57 (versionCode 73): photo captions are saved and shown again as plain editable text directly above their own image in order (caption 1, image 1, caption 2, image 2) with no separator line; adding a photo to an existing note inserts its caption above it after the previous photo; pen auto-beautify is much lighter (no straight-line snapping that flattened letter teeth like seen/sheen/sad), keeping light smoothing, near-uniform width and lightly tapered ends."
 
-      - name: Upload APK to release v5.56-app
+      - name: Upload APK to release v5.57-app
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          ls -la app/build/outputs/apk/debug/daftari-5.56-debug.apk
-          sha256sum app/build/outputs/apk/debug/daftari-5.56-debug.apk
-          gh release upload v5.56-app app/build/outputs/apk/debug/daftari-5.56-debug.apk -R "${{ github.repository }}" --clobber
-          gh release upload v5.56-app build-info.txt -R "${{ github.repository }}" --clobber
+          ls -la app/build/outputs/apk/debug/daftari-5.57-debug.apk
+          sha256sum app/build/outputs/apk/debug/daftari-5.57-debug.apk
+          gh release upload v5.57-app app/build/outputs/apk/debug/daftari-5.57-debug.apk -R "${{ github.repository }}" --clobber
+          gh release upload v5.57-app build-info.txt -R "${{ github.repository }}" --clobber
