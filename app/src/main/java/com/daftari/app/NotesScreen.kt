@@ -446,6 +446,7 @@ private fun NotesList(
     onTogglePin: (Doc) -> Unit = {},
     onReload: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val folders = Documents.folders(docs)
