@@ -298,7 +298,7 @@ fun AnnotatedImageBlockView(
             containerColor = MaterialTheme.colorScheme.surfaceVariant
         )
     ) {
-        Column(Modifier.padding(6.dp)) {
+        Column(Modifier.padding(2.dp)) {
             NoteImageFull(block)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -387,7 +387,7 @@ fun AnnotatedImageBlockView(
 }
 
 
-/** ٥٫٥٣: صورة الملاحظة تتعرض بحوالي ٣ أرباع العرض (وتكبر لو كانت أصغر)، والضغط عليها يفتحها بملء الشاشة. */
+/** ٥٫٥٣ + ٥٫٥٤: صورة الملاحظة بعرض الملاحظة كامل (هامش ١dp بس) فتبان أكبر وأطول، والضغط عليها يفتحها بملء الشاشة. */
 @Composable
 fun NoteImageFull(block: Block) {
     val shown = if (block.annotatedPath.isNotBlank()) block.annotatedPath else block.imagePath
@@ -398,14 +398,16 @@ fun NoteImageFull(block: Block) {
         return
     }
     Box(
-        Modifier.fillMaxWidth(),
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 1.dp),
         contentAlignment = Alignment.Center
     ) {
         Canvas(
             Modifier
-                .fillMaxWidth(0.75f)
+                .fillMaxWidth()
                 .aspectRatio(bitmap.width.toFloat() / bitmap.height.toFloat().coerceAtLeast(1f))
-                .background(Color.Black, RoundedCornerShape(6.dp))
+                .background(Color.Black, RoundedCornerShape(4.dp))
                 .clickable { full = true }
         ) {
             drawImage(

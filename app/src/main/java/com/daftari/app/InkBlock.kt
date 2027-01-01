@@ -233,7 +233,7 @@ fun DrawScope.drawInk(strokes: List<InkStroke>, widthPx: Float) {
     drawInkMapped(strokes, widthPx) { Offset(it.x * size.width, it.y * size.height) }
 }
 
-private fun DrawScope.drawInkMapped(
+internal fun DrawScope.drawInkMapped(
     strokes: List<InkStroke>,
     widthPx: Float,
     map: (Offset) -> Offset

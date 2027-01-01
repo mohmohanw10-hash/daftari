@@ -205,7 +205,8 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTop"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- ٥٫٢٦: حفظ رابط من الحافظة بضغطة (ويدجت «حفظ رابط» وفقاعة النظام) -->
         <activity

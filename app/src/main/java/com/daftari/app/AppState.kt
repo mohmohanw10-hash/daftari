@@ -277,6 +277,10 @@ class Settings(ctx: Context) {
     var transcribeReview by mutableStateOf(bool("transcribe_review", true))
         private set
 
+    /** ٥٫٥٤: بعد التصوير من برّه التطبيق (شريط الإشعارات/الويدجت) يظهر شيت يختار منه الملاحظة والوصف — افتراضيًا مفعّل. */
+    var photoAskPlace by mutableStateOf(bool("photo_ask_place", true))
+        private set
+
     /** ٥٫٢٣: توقيت الجمل في التفريغ (كل سطر يدوس يشتغل من وقته). */
     var transcriptTimings by mutableStateOf(bool("transcript_timings", true))
         private set
@@ -853,6 +857,12 @@ class Settings(ctx: Context) {
     fun setTranscribeReview(v: Boolean) {
         transcribeReview = v
         sp.edit().putBoolean("transcribe_review", v).apply()
+    }
+
+    @JvmName("updatePhotoAskPlace")
+    fun setPhotoAskPlace(v: Boolean) {
+        photoAskPlace = v
+        sp.edit().putBoolean("photo_ask_place", v).apply()
     }
 
     @JvmName("updateTranscriptTimings")

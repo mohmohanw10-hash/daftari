@@ -40,12 +40,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +58,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.roundToInt
 
 /** ٥٫٥٣: إضافة نقطة للرسم مع تعبئة الفراغات بين النقط (حساسية أعلى وخطوط متصلة). */
 private fun pushDrawSample(list: MutableList<Offset>, p: Offset, minStep: Float = 0.0035f) {
@@ -85,6 +91,43 @@ private fun buildThickStrokes(pts: List<Offset>, col: Int, t: Int): List<InkStro
     return out
 }
 
+/** ٥٫٥٤: مستطيل عرض الصورة على الشاشة (بيكسلات) لجوه مساحة الصورة — الصورة بتغطّي المساحة كلها (cover) فمفيش فراغ. */
+private data class ImgViewRect(val left: Float, val top: Float, val w: Float, val h: Float)
+
+private fun imgViewRect(areaW: Float, areaH: Float, bmpW: Int, bmpH: Int, zoom: Float, pan: Offset): ImgViewRect {
+    val cover = maxOf(areaW / bmpW.toFloat(), areaH / bmpH.toFloat())
+    val dw = bmpW * cover * zoom
+    val dh = bmpH * cover * zoom
+    return ImgViewRect(areaW / 2f - dw / 2f + pan.x, areaH / 2f - dh / 2f + pan.y, dw, dh)
+}
+
+/** من إحداثيات الشاشة (بيكسل) لإحداثيات الصورة (٠..١). */
+private fun imgToBmp(p: Offset, r: ImgViewRect): Offset = Offset(
+    ((p.x - r.left) / r.w).coerceIn(0f, 1f),
+    ((p.y - r.top) / r.h).coerceIn(0f, 1f)
+)
+
+/** من إحداثيات الصورة (٠..١) لإحداثيات الشاشة (بيكسل). */
+private fun imgToScreen(q: Offset, r: ImgViewRect): Offset = Offset(r.left + q.x * r.w, r.top + q.y * r.h)
+
+/** أقل نسبة تكبير/تصغير تخلّي الصورة كلها ظاهرة (ملاءمة كاملة) مقابل ١ = تغطية المساحة كلها. */
+private fun fitRatioOf(areaW: Float, areaH: Float, bmpW: Int, bmpH: Int): Float {
+    if (areaW <= 0f || areaH <= 0f) return 1f
+    val f = areaW / bmpW.toFloat()
+    val g = areaH / bmpH.toFloat()
+    return (minOf(f, g) / maxOf(f, g)).coerceIn(0.2f, 1f)
+}
+
+/** ٥٫٥٤: حدود التحريك — الصورة تغطي المساحة وما تسبش فراغ على الجنب. */
+private fun clampImgPan(z: Float, p: Offset, areaW: Float, areaH: Float, bmpW: Int, bmpH: Int): Offset {
+    val cover = maxOf(areaW / bmpW.toFloat(), areaH / bmpH.toFloat())
+    val dw = bmpW * cover * z
+    val dh = bmpH * cover * z
+    val mx = ((dw - areaW) / 2f).coerceAtLeast(0f)
+    val my = ((dh - areaH) / 2f).coerceAtLeast(0f)
+    return Offset(p.x.coerceIn(-mx, mx), p.y.coerceIn(-my, my))
+}
+
 @Composable
 private fun EditChip(label: String, onClick: () -> Unit) {
     Surface(
@@ -106,7 +149,7 @@ private fun EditIconBtn(label: String, onClick: () -> Unit) {
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.size(32.dp).clickable { onClick() }
+        modifier = Modifier.size(30.dp).clickable { onClick() }
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(label, fontSize = 14.sp)
@@ -114,8 +157,8 @@ private fun EditIconBtn(label: String, onClick: () -> Unit) {
     }
 }
 
-/** ٥٫٣٥ + ٥٫٥٣: تعديل صورة في الملاحظة — تكبير، قص، زر تدوير واحد (٤ زوايا)، ورسم بأقلام مختلفة السمك والألوان.
- *  كل الأدوات في صف واحد تحت، و«رجوع/تدوير/حفظ» فوق عشان أكبر مساحة للصورة. */
+/** ٥٫٣٥ + ٥٫٥٣ + ٥٫٥٤: تعديل صورة في الملاحظة — تكبير، قص، زر تدوير واحد (٤ زوايا)، ورسم بأقلام مختلفة السمك والألوان.
+ *  ٥٫٥٤: الصورة بتاخد المساحة كلها بين الشريط العلوي الرفيع (٣ أيقونات بس: رجوع/تدوير/حفظ) وشريط الأدوات تحت. */
 @Composable
 fun V535ImageEditScreen(
     block: Block,
@@ -143,6 +186,7 @@ fun V535ImageEditScreen(
     var busy by remember { mutableStateOf(false) }
     var edited by remember { mutableStateOf(false) }
     var openMenu by remember { mutableStateOf("") }
+    var areaPx by remember { mutableStateOf(IntSize.Zero) }
 
     val b = bmp
     if (b == null) {
@@ -210,232 +254,204 @@ fun V535ImageEditScreen(
         ToastCompat.show(context, "اتقصّت الصورة")
     }
 
+    fun saveNow() {
+        if (busy) return
+        val src = bmp ?: return
+        if (strokes.isEmpty() && !edited && !hasSaved) {
+            ToastCompat.show(context, "مفيش تعديل — اعمل خط أو قص أو دوّر")
+            return
+        }
+        busy = true
+        scope.launch {
+            val out = withContext(Dispatchers.IO) {
+                try {
+                    val done = V535Ink.bakeBitmap(src, strokes)
+                    val f = File(
+                        ImageAnnotate.shotsDir(context),
+                        "note-img-" + System.currentTimeMillis() + ".png"
+                    )
+                    FileOutputStream(f).use {
+                        done.compress(Bitmap.CompressFormat.PNG, 95, it)
+                    }
+                    done.recycle()
+                    f
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            busy = false
+            if (out == null) {
+                ToastCompat.show(context, "مش قادر أحفظ النسخة المعدّلة")
+            } else {
+                // ٥٫٥٣: الرسم مطبوع جوه الصورة المحفوظة فمفيش إعادة تدوير عند الفتح تاني
+                onSaved(out.absolutePath, "")
+                ToastCompat.show(context, "اتحفظت نسخة جديدة والأصل زي ما هو")
+            }
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
-        // ٥٫٥٣: شريط علوي واحد: رجوع + زر تدوير واحد (٤ زوايا) + حفظ
+        // ٥٫٥٤: شريط علوي رفيع جدًا — ٣ أزرار أيقونات بس من غير كلام: رجوع (سهم) + تدوير + حفظ
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+                .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = onClose) { Text("‹ رجوع") }
-            Text(
-                "تعديل الصورة",
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 4.dp)
-            )
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.size(36.dp).clickable { rotate90() }
-            ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("↻", fontSize = 18.sp)
-                }
-            }
+            EditIconBtn("←") { onClose() }
+            Spacer(Modifier.weight(1f))
+            EditIconBtn("↻") { rotate90() }
             Spacer(Modifier.width(4.dp))
-            TextButton(onClick = {
-                if (busy) return@TextButton
-                val src = bmp ?: return@TextButton
-                if (strokes.isEmpty() && !edited && !hasSaved) {
-                    ToastCompat.show(context, "مفيش تعديل — اعمل خط أو قص أو دوّر")
-                    return@TextButton
-                }
-                busy = true
-                scope.launch {
-                    val out = withContext(Dispatchers.IO) {
-                        try {
-                            val done = V535Ink.bakeBitmap(src, strokes)
-                            val f = File(
-                                ImageAnnotate.shotsDir(context),
-                                "note-img-" + System.currentTimeMillis() + ".png"
-                            )
-                            FileOutputStream(f).use {
-                                done.compress(Bitmap.CompressFormat.PNG, 95, it)
-                            }
-                            done.recycle()
-                            f
-                        } catch (e: Exception) {
-                            null
-                        }
-                    }
-                    busy = false
-                    if (out == null) {
-                        ToastCompat.show(context, "مش قادر أحفظ النسخة المعدّلة")
-                    } else {
-                        // ٥٫٥٣: الرسم مطبوع جوه الصورة المحفوظة فمفيش إعادة تدوير عند الفتح تاني
-                        onSaved(out.absolutePath, "")
-                        ToastCompat.show(context, "اتحفظت نسخة جديدة والأصل زي ما هو")
-                    }
-                }
-            }) { Text(if (busy) "بيحفظ…" else "💾 حفظ") }
+            EditIconBtn(if (busy) "…" else "💾") { saveNow() }
         }
 
-        // مساحة الصورة — محسوبة عشان تفضل جوه الشاشة مهما كان اتجاهها (رأسي أو أفقي) ومتغطيش الأدوات
+        // ٥٫٥٤: مساحة الصورة بتاخد كل الفراغ المتاح — الصورة تغطّي المساحة كلها فمفيش فراغ أسود فوق أو تحت
         BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-            contentAlignment = Alignment.Center
+                .onSizeChanged { areaPx = it }
+                .clipToBounds()
         ) {
-            val maxW = maxWidth.value
-            val maxH = maxHeight.value
-            val r = b.width.toFloat() / b.height.toFloat().coerceAtLeast(0.0001f)
-            var wv = maxW
-            var hv = wv / r
-            if (hv > maxH) {
-                hv = maxH
-                wv = hv * r
-            }
-            Box(
+            Canvas(
                 Modifier
-                    .size(wv.dp, hv.dp)
-                    .graphicsLayer(
-                        scaleX = zoom,
-                        scaleY = zoom,
-                        translationX = pan.x,
-                        translationY = pan.y
-                    )
-                    .background(Color.Black, RoundedCornerShape(6.dp))
+                    .fillMaxSize()
                     .then(
-                        if (mode == "move") {
-                            Modifier.pointerInput(Unit) {
+                        when (mode) {
+                            "move" -> Modifier.pointerInput(bmp) {
                                 detectTransformGestures { _, panChange, zoomChange, _ ->
-                                    zoom = (zoom * zoomChange).coerceIn(1f, 6f)
-                                    pan = Offset(pan.x + panChange.x, pan.y + panChange.y)
+                                    val bm = bmp ?: return@detectTransformGestures
+                                    val w = size.width.toFloat().coerceAtLeast(1f)
+                                    val h = size.height.toFloat().coerceAtLeast(1f)
+                                    val fr = fitRatioOf(w, h, bm.width, bm.height)
+                                    val nz = (zoom * zoomChange).coerceIn(fr, 6f)
+                                    zoom = nz
+                                    pan = clampImgPan(nz, Offset(pan.x + panChange.x, pan.y + panChange.y), w, h, bm.width, bm.height)
                                 }
                             }
-                        } else Modifier
+                            "draw" -> Modifier.pointerInput(color, thick, bmp) {
+                                // ٥٫٥٣: رسم مباشر من أول لمسة + عينات تاريخية + تعبئة الفراغات = خط متصل وحساسية أعلى
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val bm = bmp ?: return@awaitEachGesture
+                                    val w = size.width.toFloat().coerceAtLeast(1f)
+                                    val h = size.height.toFloat().coerceAtLeast(1f)
+                                    val vr = imgViewRect(w, h, bm.width, bm.height, zoom, pan)
+                                    fun norm(p: Offset) = imgToBmp(p, vr)
+                                    val pts = ArrayList<Offset>()
+                                    pushDrawSample(pts, norm(down.position))
+                                    current = pts.toList()
+                                    val pid = down.id
+                                    down.consume()
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        val ch = ev.changes.firstOrNull { it.id == pid }
+                                            ?: ev.changes.firstOrNull() ?: break
+                                        if (!ch.pressed) {
+                                            ch.consume()
+                                            break
+                                        }
+                                        ch.historical.forEach { hst ->
+                                            pushDrawSample(pts, norm(hst.position))
+                                        }
+                                        pushDrawSample(pts, norm(ch.position))
+                                        current = pts.toList()
+                                        ch.consume()
+                                    }
+                                    if (pts.isNotEmpty()) {
+                                        val col = color
+                                        val t = thick
+                                        strokes = strokes + buildThickStrokes(pts.toList(), col, t)
+                                        edited = true
+                                    }
+                                    current = emptyList()
+                                }
+                            }
+                            "crop" -> Modifier.pointerInput(bmp) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val bm = bmp ?: return@awaitEachGesture
+                                    val w = size.width.toFloat().coerceAtLeast(1f)
+                                    val h = size.height.toFloat().coerceAtLeast(1f)
+                                    val vr = imgViewRect(w, h, bm.width, bm.height, zoom, pan)
+                                    fun norm(p: Offset) = imgToBmp(p, vr)
+                                    cropA = norm(down.position)
+                                    cropB = cropA
+                                    val pid = down.id
+                                    down.consume()
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        val ch = ev.changes.firstOrNull { it.id == pid }
+                                            ?: ev.changes.firstOrNull() ?: break
+                                        if (!ch.pressed) {
+                                            ch.consume()
+                                            break
+                                        }
+                                        cropB = norm(ch.position)
+                                        ch.consume()
+                                    }
+                                }
+                            }
+                            else -> Modifier
+                        }
                     )
             ) {
-                Canvas(
-                    Modifier
-                        .fillMaxSize()
-                        .then(
-                            when (mode) {
-                                "draw" -> Modifier.pointerInput(color, thick) {
-                                    // ٥٫٥٣: رسم مباشر من أول لمسة + عينات تاريخية + تعبئة الفراغات = خط متصل وحساسية أعلى
-                                    awaitEachGesture {
-                                        val down = awaitFirstDown(requireUnconsumed = false)
-                                        val w = size.width.toFloat().coerceAtLeast(1f)
-                                        val h = size.height.toFloat().coerceAtLeast(1f)
-                                        fun norm(p: Offset) = Offset(
-                                            (p.x / w).coerceIn(0f, 1f),
-                                            (p.y / h).coerceIn(0f, 1f)
-                                        )
-                                        val pts = ArrayList<Offset>()
-                                        pushDrawSample(pts, norm(down.position))
-                                        current = pts.toList()
-                                        val pid = down.id
-                                        down.consume()
-                                        while (true) {
-                                            val ev = awaitPointerEvent()
-                                            val ch = ev.changes.firstOrNull { it.id == pid }
-                                                ?: ev.changes.firstOrNull() ?: break
-                                            if (!ch.pressed) {
-                                                ch.consume()
-                                                break
-                                            }
-                                            ch.historical.forEach { hst ->
-                                                pushDrawSample(pts, norm(hst.position))
-                                            }
-                                            pushDrawSample(pts, norm(ch.position))
-                                            current = pts.toList()
-                                            ch.consume()
-                                        }
-                                        if (pts.isNotEmpty()) {
-                                            val col = color
-                                            val t = thick
-                                            strokes = strokes + buildThickStrokes(pts.toList(), col, t)
-                                            edited = true
-                                        }
-                                        current = emptyList()
-                                    }
-                                }
-                                "crop" -> Modifier.pointerInput(Unit) {
-                                    awaitEachGesture {
-                                        val down = awaitFirstDown(requireUnconsumed = false)
-                                        val w = size.width.toFloat().coerceAtLeast(1f)
-                                        val h = size.height.toFloat().coerceAtLeast(1f)
-                                        fun norm(p: Offset) = Offset(
-                                            (p.x / w).coerceIn(0f, 1f),
-                                            (p.y / h).coerceIn(0f, 1f)
-                                        )
-                                        cropA = norm(down.position)
-                                        cropB = cropA
-                                        val pid = down.id
-                                        down.consume()
-                                        while (true) {
-                                            val ev = awaitPointerEvent()
-                                            val ch = ev.changes.firstOrNull { it.id == pid }
-                                                ?: ev.changes.firstOrNull() ?: break
-                                            if (!ch.pressed) {
-                                                ch.consume()
-                                                break
-                                            }
-                                            cropB = norm(ch.position)
-                                            ch.consume()
-                                        }
-                                    }
-                                }
-                                else -> Modifier
-                            }
-                        )
-                ) {
-                    drawImage(
-                        bmp!!.asImageBitmap(),
-                        dstSize = androidx.compose.ui.unit.IntSize(
-                            size.width.toInt().coerceAtLeast(1),
-                            size.height.toInt().coerceAtLeast(1)
-                        )
+                val cur = bmp ?: return@Canvas
+                val vr = imgViewRect(size.width, size.height, cur.width, cur.height, zoom, pan)
+                drawImage(
+                    image = cur.asImageBitmap(),
+                    dstOffset = IntOffset(vr.left.roundToInt(), vr.top.roundToInt()),
+                    dstSize = IntSize(
+                        vr.w.roundToInt().coerceAtLeast(1),
+                        vr.h.roundToInt().coerceAtLeast(1)
                     )
-                    if (mode != "crop") {
-                        drawInk(strokes + listOf(InkStroke(current, color)), 5f * thick)
-                    } else {
-                        val a = cropA
-                        val c = cropB
-                        if (a != null && c != null) {
-                            val left = minOf(a.x, c.x) * size.width
-                            val right = maxOf(a.x, c.x) * size.width
-                            val top = minOf(a.y, c.y) * size.height
-                            val bottom = maxOf(a.y, c.y) * size.height
-                            drawRect(
-                                color = Color.Black.copy(alpha = 0.4f),
-                                topLeft = Offset(0f, 0f),
-                                size = androidx.compose.ui.geometry.Size(size.width, top)
-                            )
-                            drawRect(
-                                color = Color.Black.copy(alpha = 0.4f),
-                                topLeft = Offset(0f, bottom),
-                                size = androidx.compose.ui.geometry.Size(size.width, size.height - bottom)
-                            )
-                            drawRect(
-                                color = Color.Black.copy(alpha = 0.4f),
-                                topLeft = Offset(0f, top),
-                                size = androidx.compose.ui.geometry.Size(left, bottom - top)
-                            )
-                            drawRect(
-                                color = Color.Black.copy(alpha = 0.4f),
-                                topLeft = Offset(right, top),
-                                size = androidx.compose.ui.geometry.Size(size.width - right, bottom - top)
-                            )
-                            drawRect(
-                                color = Color(0xFF8CFFD0),
-                                topLeft = Offset(left, top),
-                                size = androidx.compose.ui.geometry.Size(right - left, bottom - top),
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f)
-                            )
-                        }
+                )
+                val penBmp = (cur.width / 170f).coerceAtLeast(3f)
+                val penScreen = (penBmp * (vr.w / cur.width.toFloat())).coerceAtLeast(1f)
+                if (mode != "crop") {
+                    drawInkMapped(strokes + listOf(InkStroke(current, color)), penScreen) { imgToScreen(it, vr) }
+                } else {
+                    val a = cropA
+                    val c = cropB
+                    if (a != null && c != null) {
+                        val p1 = imgToScreen(a, vr)
+                        val p2 = imgToScreen(c, vr)
+                        val left = minOf(p1.x, p2.x)
+                        val right = maxOf(p1.x, p2.x)
+                        val top = minOf(p1.y, p2.y)
+                        val bottom = maxOf(p1.y, p2.y)
+                        drawRect(
+                            color = Color.Black.copy(alpha = 0.4f),
+                            topLeft = Offset(0f, 0f),
+                            size = Size(size.width, top)
+                        )
+                        drawRect(
+                            color = Color.Black.copy(alpha = 0.4f),
+                            topLeft = Offset(0f, bottom),
+                            size = Size(size.width, size.height - bottom)
+                        )
+                        drawRect(
+                            color = Color.Black.copy(alpha = 0.4f),
+                            topLeft = Offset(0f, top),
+                            size = Size(left, bottom - top)
+                        )
+                        drawRect(
+                            color = Color.Black.copy(alpha = 0.4f),
+                            topLeft = Offset(right, top),
+                            size = Size(size.width - right, bottom - top)
+                        )
+                        drawRect(
+                            color = Color(0xFF8CFFD0),
+                            topLeft = Offset(left, top),
+                            size = Size(right - left, bottom - top),
+                            style = Stroke(width = 3f)
+                        )
                     }
                 }
             }
         }
 
-        // ٥٫٥٣: كل الأدوات تحت في صف واحد مدمج: الوضع / السمك / اللون / الحجم + تراجع/مسح/الأصل
+        // ٥٫٥٤: كل الأدوات تحت في صف واحد: رسم/تحريك (زرار واحد بيبدّل) + قص لوحده + السمك (القيمة بس) + اللون + الحجم (٪ بس) + ↶ 🗑 ↺
         Row(
             Modifier
                 .fillMaxWidth()
@@ -444,45 +460,39 @@ fun V535ImageEditScreen(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box {
-                EditChip(
-                    label = when (mode) {
-                        "move" -> "✋ تحريك"
-                        "crop" -> "✂️ قص"
-                        else -> "✏️ رسم"
-                    }
-                ) { openMenu = if (openMenu == "mode") "" else "mode" }
-                DropdownMenu(expanded = openMenu == "mode", onDismissRequest = { openMenu = "" }) {
-                    DropdownMenuItem(
-                        text = { Text((if (mode == "draw") "✓ " else "") + "✏️ رسم") },
-                        onClick = { mode = "draw"; current = emptyList(); openMenu = "" }
-                    )
-                    DropdownMenuItem(
-                        text = { Text((if (mode == "move") "✓ " else "") + "✋ تحريك") },
-                        onClick = { mode = "move"; openMenu = "" }
-                    )
-                    DropdownMenuItem(
-                        text = { Text((if (mode == "crop") "✓ " else "") + "✂️ قص") },
-                        onClick = {
-                            mode = "crop"
-                            cropA = null
-                            cropB = null
-                            openMenu = ""
-                            ToastCompat.show(context, "اسحب بإصبعك على الصورة تحدد منطقة القص")
-                        }
-                    )
-                    if (mode == "crop") {
-                        DropdownMenuItem(
-                            text = { Text("✓ طبّق القص") },
-                            onClick = { openMenu = ""; applyCrop() }
-                        )
-                    }
+            EditChip(
+                label = if (mode == "move") "✋ تحريك" else "✏️ رسم"
+            ) {
+                if (mode == "move") {
+                    mode = "draw"
+                    cropA = null
+                    cropB = null
+                } else {
+                    mode = "move"
+                    cropA = null
+                    cropB = null
+                    ToastCompat.show(context, "اسحب بإصبعك للتحريك — والتكبير بإصبعين")
+                }
+                current = emptyList()
+            }
+
+            EditChip(
+                label = if (mode == "crop" && cropA != null && cropB != null) "✓ قص" else "✂️ قص"
+            ) {
+                if (mode == "crop") {
+                    applyCrop()
+                } else {
+                    mode = "crop"
+                    cropA = null
+                    cropB = null
+                    current = emptyList()
+                    ToastCompat.show(context, "اسحب بإصبعك على الصورة تحدد منطقة القص وبعدين اضغط «قص» تاني")
                 }
             }
 
             Box {
                 EditChip(
-                    label = "سمك " + when (thick) {
+                    label = when (thick) {
                         1 -> "رفيع"
                         3 -> "سميك"
                         else -> "وسط"
@@ -549,25 +559,52 @@ fun V535ImageEditScreen(
             }
 
             Box {
-                EditChip(label = "حجم " + (zoom * 100).toInt() + "%") {
+                EditChip(label = (zoom * 100).toInt().toString() + "%") {
                     openMenu = if (openMenu == "zoom") "" else "zoom"
                 }
                 DropdownMenu(expanded = openMenu == "zoom", onDismissRequest = { openMenu = "" }) {
                     DropdownMenuItem(
                         text = { Text("➖ تصغير") },
                         onClick = {
-                            zoom = (zoom - 0.5f).coerceAtLeast(1f)
-                            if (zoom == 1f) pan = Offset.Zero
+                            val bm = bmp
+                            val fr = if (bm != null) fitRatioOf(
+                                areaPx.width.toFloat(),
+                                areaPx.height.toFloat(),
+                                bm.width,
+                                bm.height
+                            ) else 1f
+                            zoom = (zoom - 0.25f).coerceIn(fr, 6f)
+                            pan = Offset.Zero
                             openMenu = ""
                         }
                     )
                     DropdownMenuItem(
                         text = { Text("➕ تكبير") },
-                        onClick = { zoom = (zoom + 0.5f).coerceAtMost(6f); openMenu = "" }
+                        onClick = {
+                            zoom = (zoom + 0.25f).coerceAtMost(6f)
+                            pan = Offset.Zero
+                            openMenu = ""
+                        }
                     )
                     DropdownMenuItem(
-                        text = { Text("الحجم الأصلي") },
+                        text = { Text("الحجم الأصلي (١٠٠٪)") },
                         onClick = { zoom = 1f; pan = Offset.Zero; openMenu = "" }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("ملاءمة كاملة (كل الصورة)") },
+                        onClick = {
+                            val bm = bmp
+                            if (bm != null) {
+                                zoom = fitRatioOf(
+                                    areaPx.width.toFloat(),
+                                    areaPx.height.toFloat(),
+                                    bm.width,
+                                    bm.height
+                                )
+                                pan = Offset.Zero
+                            }
+                            openMenu = ""
+                        }
                     )
                 }
             }
