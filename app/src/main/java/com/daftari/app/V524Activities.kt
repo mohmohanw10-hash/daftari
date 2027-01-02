@@ -502,7 +502,7 @@ class AudioTextActivity : ComponentActivity() {
             }
         }
         onStatus("بيفرّغ الملف لنص…")
-        val r = Transcribe.transcribe(this@AudioTextActivity, file, { p -> onProgress(p) }, forceVosk = true)
+        val r = Transcribe.transcribe(this@AudioTextActivity, file, true) { p -> onProgress(p) }
         if (r.ok) r else Transcribe.Result(false, "", r.message.ifBlank {
             lastErr.ifBlank { "التفريغ فشل" }
         })

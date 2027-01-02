@@ -199,8 +199,8 @@ object Transcribe {
     suspend fun transcribe(
         ctx: Context,
         audio: File,
-        onProgress: (Int) -> Unit = {},
-        forceVosk: Boolean = false
+        forceVosk: Boolean = false,
+        onProgress: (Int) -> Unit = {}
     ): Result = withContext(Dispatchers.IO) {
         if (!audio.exists()) return@withContext Result(false, "", "ملف التسجيل مش موجود")
         if (!isReady(ctx)) {
