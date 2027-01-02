@@ -1,4 +1,4 @@
-name: Build Daftari 5.58 APK
+name: Build Daftari 5.59 APK
 
 on:
   workflow_dispatch:
@@ -15,29 +15,27 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Apply 5.58 source
+      - name: Apply 5.59 source
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          gh release download v5.58-patch2 -R "${{ github.repository }}" -p v558src2.tar.gz -O /tmp/v558src2.tar.gz --clobber
-          echo "7bcb9f0017528587accf6798ab02a70771de8e7ce319281b7981e6c7969ac3ea  /tmp/v558src2.tar.gz" | sha256sum -c -
-          tar -xzf /tmp/v558src2.tar.gz -C .
-          grep -q 'versionName = "5.58"' app/build.gradle.kts
-          grep -q 'versionCode = 74' app/build.gradle.kts
-          test -f app/src/main/java/com/daftari/app/V558Guide.kt
-          grep -q 'v558GuideCards' app/src/main/java/com/daftari/app/Guide.kt
-          test -f app/src/main/java/com/daftari/app/TinyAsr.kt
-          grep -q 'object TinyAsr' app/src/main/java/com/daftari/app/TinyAsr.kt
-          grep -q 'TinyAsrNative' app/src/main/java/com/daftari/app/V545Keyboard.kt
-          grep -q 'startTinyAsr' app/src/main/java/com/daftari/app/V545Keyboard.kt
-          test -f app/src/main/java/com/daftari/app/V558Lines.kt
-          test -f app/src/main/jni/tinyasr_jni.c
-          grep -q 'AudioLiveWidgetProvider' app/src/main/AndroidManifest.xml
-          grep -q '٥٫٥٨: الجديد' app/src/main/java/com/daftari/app/SettingsScreen.kt
-          grep -q 'photoLineMode' app/src/main/java/com/daftari/app/AppState.kt
-          grep -q 'V558HandLines' app/src/main/java/com/daftari/app/V535Image.kt
-          echo "5.58 source applied"
+          gh release download v5.59-patch -R "${{ github.repository }}" -p v559src.tar.gz -O /tmp/v559src.tar.gz --clobber
+          echo "8bd31a28511e0a26b01ed21e18616cd2159d06c1d4f00d92a0259568508e82a6  /tmp/v559src.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/v559src.tar.gz -C .
+          grep -q 'versionName = "5.59"' app/build.gradle.kts
+          grep -q 'versionCode = 75' app/build.gradle.kts
+          test -f app/src/main/java/com/daftari/app/V559Guide.kt
+          grep -q 'v559GuideCards' app/src/main/java/com/daftari/app/Guide.kt
+          test -f app/src/main/java/com/daftari/app/V559Lines.kt
+          grep -q 'object V559HandLines' app/src/main/java/com/daftari/app/V559Lines.kt
+          grep -q 'V559HandLines' app/src/main/java/com/daftari/app/V535Image.kt
+          grep -q 'V559HandLines' app/src/main/java/com/daftari/app/SettingsScreen.kt
+          grep -q '٥٫٥٩: الجديد' app/src/main/java/com/daftari/app/SettingsScreen.kt
+          grep -q 'photoLinesDefault' app/src/main/java/com/daftari/app/AppState.kt
+          grep -q 'CompressFormat.JPEG, 90' app/src/main/java/com/daftari/app/V535Image.kt
+          grep -q 'الإصدار ٥٫٥٩' app/src/main/java/com/daftari/app/Guide.kt
+          echo "5.59 source applied"
 
       - name: Save source into the repository
         continue-on-error: true
@@ -46,7 +44,7 @@ jobs:
           rm -rf keystore
           git add -A
           if git diff --cached --quiet; then echo "source already committed"; exit 0; fi
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.58) [skip ci]"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add app source (v5.59) [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME:-main}"
 
       - name: Build TinyASR native library (arm64-v8a)
@@ -146,23 +144,23 @@ jobs:
           sha256sum "$APK" >> build-info.txt
           if unzip -l "$APK" | grep -q 'lib/arm64-v8a/libtinyasr.so'; then echo "--- tinyasr so: present ---" >> build-info.txt; else echo "--- tinyasr so: missing ---" >> build-info.txt; fi
           cat build-info.txt
-          grep -q "versionName='5.58'" build-info.txt
-          grep -q "versionCode='74'" build-info.txt
+          grep -q "versionName='5.59'" build-info.txt
+          grep -q "versionCode='75'" build-info.txt
           grep -q "59ac98d2f5439d12af66bb22060d95cc215a1b927e1a4f8b8f70ac983ad67016" build-info.txt
-          cp "$APK" app/build/outputs/apk/debug/daftari-5.58-debug.apk
+          cp "$APK" app/build/outputs/apk/debug/daftari-5.59-debug.apk
 
-      - name: Ensure release v5.58-app
+      - name: Ensure release v5.59-app
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view v5.58-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.58-app -R "${{ github.repository }}" --title "Daftari 5.58" --notes "Daftari 5.58 (versionCode 74): TinyASR offline speech engine added alongside Vosk (keyboard offline engine choice, notes/recorder transcription, live dictation with punctuation/caps and word timestamps, second-pass full-context pass); new tool 'audio file -> text' with live mic mode + file mode, two home widgets and bubble/notification strip entries; image pen: natural letter teeth with very light smoothing, pencil and brush pen styles, flexible lines mode (writing strip at bottom or direct commit with 1-4s delay), zoom slider in image editor."
+          gh release view v5.59-app -R "${{ github.repository }}" >/dev/null 2>&1 || gh release create v5.59-app -R "${{ github.repository }}" --title "Daftari 5.59" --notes "Daftari 5.59 (versionCode 75): image editor lines mode ported from the approved pen test - write directly on the photo, the word shrinks after a 0.2-4s delay (0.1 step, default 1.5s) and flows into an RTL line (~5.5% line height, 92% max width, 1.75x line spacing, 2.5% top margin); vertical/tall words rotate 90 degrees; stroke thickness scales thin with the word (live drawing at half thickness); undo restores the cursor to the removed word place; saved annotated images export as JPEG quality 90 (~1-2MB instead of 12MB PNG); settings card, guide cards and about updated."
 
-      - name: Upload APK to release v5.58-app
+      - name: Upload APK to release v5.59-app
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          ls -la app/build/outputs/apk/debug/daftari-5.58-debug.apk
-          sha256sum app/build/outputs/apk/debug/daftari-5.58-debug.apk
-          gh release upload v5.58-app app/build/outputs/apk/debug/daftari-5.58-debug.apk -R "${{ github.repository }}" --clobber
-          gh release upload v5.58-app build-info.txt -R "${{ github.repository }}" --clobber
+          ls -la app/build/outputs/apk/debug/daftari-5.59-debug.apk
+          sha256sum app/build/outputs/apk/debug/daftari-5.59-debug.apk
+          gh release upload v5.59-app app/build/outputs/apk/debug/daftari-5.59-debug.apk -R "${{ github.repository }}" --clobber
+          gh release upload v5.59-app build-info.txt -R "${{ github.repository }}" --clobber
