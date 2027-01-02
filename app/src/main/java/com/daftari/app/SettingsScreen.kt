@@ -2982,6 +2982,44 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
             )
         }
 
+        // ------------------------------------------------ ٥٫٥٩: الجديد
+        SettingsCard(query = q, title = "٥٫٥٩: الجديد") {
+            Text(
+                "• وضع «سطور» بقى على الصورة مباشرة زي المعاينة المعتمدة: تكتب الكلمة كبيرة بإصبعك على الصورة، وبعد ما ترفع إصبعك وتسكت مدة التأخير تتصغّر لحجم سطر (~٥٫٥٪ من ارتفاع الصورة) وتترصّ في سطر متدفق من اليمين للشمال — والسطر الجديد ينزل تحت بمسافة ١٫٧٥× حجم الكلمة، وأول سطر قريب من فوق (٢٫٥٪).\n" +
+                "• الكلمة الطويلة بتصغّر للمساحة المتاحة في السطر (أقصى عرض ٩٢٪)، والمكتوبة بالطول من تحت لفوق (أطول من عرضها ١٫٦×) تتلف ٩٠° وتنزل مفرودة في السطر.\n" +
+                "• السمك بعد الانتقال بيتناسب مع حجم الكلمة (رفيع وواضح مش مكلبش)، والكتابة وقت الرسم بتبان أرفع (نص السمك) عشان الكلام ياخد مكان أكبر.\n" +
+                "• ↶ بيرجّع المؤشر لمكان الكلمة الممسوحة — الكلمة الجديدة تحل مكانها مش تسيب فراغ.\n" +
+                "• زر «⏱» في شريط محرر الصورة يعدّل التأخير مباشرة (٠٫٢–٤ ثواني بخطوة ٠٫١، افتراضي ١٫٥ ثانية) — وزر «✍ سطور» بيفتح/يقفل الوضع، والقلم الحر (سطور مقفول) زي ما هو.\n" +
+                "• الحفظ بقى JPG جودة ٩٠ (~١–٢ ميجا بدل PNG ١٢ ميجا) مع الحفاظ على جودة الصورة الأساسية.",
+                style = MaterialTheme.typography.labelSmall
+            )
+            Spacer(Modifier.height(6.dp))
+            Text("مدة التأخير قبل التثبيت: " + V559HandLines.delayLabel(settings.photoLineDelay) + " ثانية", style = MaterialTheme.typography.labelMedium)
+            Slider(
+                value = settings.photoLineDelay,
+                onValueChange = { v ->
+                    val snapped = (kotlin.math.round(v * 10f) / 10f).coerceIn(0.2f, 4f)
+                    if (snapped != settings.photoLineDelay) settings.setPhotoLineDelay(snapped)
+                },
+                valueRange = 0.2f..4f,
+                steps = 37,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                "اسحب من ٠٫٢ لـ ٤ ثواني بخطوة ٠٫١ — افتراضي ١٫٥ ثانية. كل ما التأخير أقصر الكلمة تثبت أسرع، وكل ما أطول تلحق ترفع إصبعك وتحطّه تكمّل الكلمة والنقط.",
+                style = MaterialTheme.typography.labelSmall
+            )
+            Spacer(Modifier.height(4.dp))
+            SwitchRow("فتح محرر الصورة على وضع «سطور»", settings.photoLinesDefault) { on ->
+                settings.click()
+                settings.setPhotoLinesDefault(on)
+            }
+            Text(
+                "مفتوح (الافتراضي): أول ما تفتح محرر الصورة يكون وضع «سطور» شغال — تكتب والكلمة تتصغّر وتترصّ في السطر. مقفول: يفتح على القلم الحر، وتضغط «✍ سطور» لما تحتاجه.",
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+
         // ------------------------------------------------ ٥٫٥٨: الجديد
         SettingsCard(query = q, title = "٥٫٥٨: الجديد") {
             Text(
@@ -3035,34 +3073,10 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
                 }
             }
             Spacer(Modifier.height(6.dp))
-            Text("وضع «سطور» في محرر الصورة:", style = MaterialTheme.typography.labelMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(
-                    selected = settings.photoLineMode == "strip",
-                    onClick = { settings.click(); settings.setPhotoLineMode("strip") },
-                    label = { Text("شريط الكتابة تحت") }
-                )
-                FilterChip(
-                    selected = settings.photoLineMode == "direct",
-                    onClick = { settings.click(); settings.setPhotoLineMode("direct") },
-                    label = { Text("التثبيت المباشر") }
-                )
-            }
             Text(
-                "شريط الكتابة: تكتب حر في شريط نصف شفاف تحت الصورة، والمعاينة المصغّرة بتوريك مكان الكلمة في السطر، وتتثبت لوحدها بعد سكوت (أو بـ ↵). التثبيت المباشر: تكتب في مكانها وبعد التأخير تتثبّت.",
+                "وضع «سطور» اتوحّد في ٥٫٥٩: الكتابة مباشرة على الصورة والكلمة تتصغّر وتترصّ في السطر بعد التأخير — شوف «٥٫٥٩: الجديد» (التأخير والإعدادات هناك).",
                 style = MaterialTheme.typography.labelSmall
             )
-            Spacer(Modifier.height(4.dp))
-            Text("مدة التأخير قبل التثبيت: " + settings.photoLineDelay + " ثانية", style = MaterialTheme.typography.labelMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (sec in 1..4) {
-                    FilterChip(
-                        selected = settings.photoLineDelay == sec,
-                        onClick = { settings.click(); settings.setPhotoLineDelay(sec) },
-                        label = { Text(sec.toString() + " ث") }
-                    )
-                }
-            }
             Spacer(Modifier.height(6.dp))
             Text("شكل القلم في محرر الصورة:", style = MaterialTheme.typography.labelMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -3998,7 +4012,7 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
 
         SettingsCard(query = q, title = "عن دفتري") {
             Text(
-                "دفتري ٥٫٥٨ — محرر ملاحظات ومسجل صوتي وأدوات ومسبحة ومواقيت صلاة وأذان وقبلة وماسح مستندات وكيبورد دفتري، كله على جهازك من غير إنترنت.",
+                "دفتري ٥٫٥٩ — محرر ملاحظات ومسجل صوتي وأدوات ومسبحة ومواقيت صلاة وأذان وقبلة وماسح مستندات وكيبورد دفتري، كله على جهازك من غير إنترنت.",
                 style = MaterialTheme.typography.bodySmall
             )
             Spacer(Modifier.height(4.dp))
@@ -4157,6 +4171,7 @@ private val settingsKeywords = mapOf(
     "٥٫٤٦: الجديد" to "٥٫٤٦ جديد كيبورد لوحة مفاتيح ٤ صفوف حروف ذ إيموجي أسهم مؤشر منسوخات تصحيح إملاء صوت اهتزاز مسافة الوضع السابق اختيار الكيبورد",
     "٥٫٤٧: الجديد" to "٥٫٤٧ جديد حافظة النصوص صفحة مضغوطة نافذة التعديل أكبر اتجاه النص فقاعة تبديل أشكال الحروف أرقام خلف الصف العلوي الفاصلة زر الإيموجي الكتابة بالصوت إلحاق مسافة المثبتة كيبورد دفتري",
     "٥٫٤٨: الجديد" to "٥٫٤٨ جديد كيبورد دفتري كتابة بالصوت أونلاين جوجل أوفلاين فوسك Vosk موديل كبير صغير موديلات الصوت سلوك زر المسح زر المسح ⌫ مسح كلمة ضغطتين حرف صوت الأزرار نقرة طقطقة فقاعة الحرف أرقام فوق الحرف المسافة سحب تبديل اللغة Caps Lock ⇧ قايمة الأشكال فوق المفتاح دقة",
+    "٥٫٥٩: الجديد" to "٥٫٥٩ جديد سطور الكتابة على الصورة مباشرة تتصغّر تترصّ في السطر سطر متدفق من اليمين للشمال التفاف سطر جديد أول سطر من فوق مسافة السطور الكلمة الطويلة تصغير المساحة ٩٢٪ الكتابة بالطول تتلف ٩٠ درجة عمودي سمك رفيع نص السمك وقت الرسم ↶ تراجع يرجّع المؤشر مكان الكلمة الممسوحة تأخير ٠٫٢ ٠٫١ ١٫٥ ثانية سلايدر JPG جودة ٩٠ حفظ خفيف ١٢ ميجا PNG",
     "٥٫٥٨: الجديد" to "٥٫٥٨ جديد TinyASR فوسك Vosk محرك أوفلاين ترقيم حروف كبيرة توقيت كلمات تحويل مباشر ملف صوتي نص ويدجت فقاعة شريط الأدوات سطور شريط الكتابة التثبيت المباشر تأخير ١ ٢ ٣ ٤ ثواني قلم رصاص فرشاة حبر سلايدر زوم سنان الحروف طبيعية تنعيم خفيف",
     "٥٫٥٧: الجديد" to "٥٫٥٧ جديد وصف الصورة فوق صورتها نص عادي يتعدل يظهر ترتيب الأوصاف وصف ٢ بعد صورة ١ تحسين الخط تلقائيًا سنان الحروف السين الشين الصاد فرد تسوية تنعيم خفيف سماكة موحدة أطراف مستدقة",
     "٥٫٥٦: الجديد" to "٥٫٥٦ جديد وصف الصورة فوق صورتها ترتيب الأوصاف رقم الصورة خط فاصل أطراف القلم أقل استدباق مش زي الشعر ضغطة خفيفة نقطة تحسين الخط تلقائيًا تنعيم تسوية سماكة موحدة خطاط وضع تلقائي ملاءمة كاملة محرر الصورة زوم تكبير كتابة باليد في سطور سطور سطر جديد RTL التفاف كلام كتير",

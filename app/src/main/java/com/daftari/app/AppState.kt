@@ -31,6 +31,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 enum class ThemeMode { DARK, LIGHT, AUTO }
 
@@ -297,12 +298,28 @@ class Settings(ctx: Context) {
     var offlineEngine by mutableStateOf(str("offline_engine", "tinyasr"))
         private set
 
-    /** ٥٫٥٨: طريقة «سطور» في محرر الصورة — strip (شريط كتابة تحت) أو direct (تثبيت مباشر بتأخير). */
-    var photoLineMode by mutableStateOf(str("photo_line_mode", "strip"))
+    /** ٥٫٥٨: طريقة «سطور» في محرر الصورة — (٥٫٥٩ وحّد الوضع: الكتابة مباشرة على الصورة زي المعاينة). */
+    var photoLineMode by mutableStateOf(str("photo_line_mode", "direct"))
         private set
 
-    /** ٥٫٥٨: تأخير تثبيت الكتابة في «سطور» بالثواني (١–٤). */
-    var photoLineDelay by mutableStateOf(integer("photo_line_delay", 2).coerceIn(1, 4))
+    /** ٥٫٥٩: تأخير تثبيت الكتابة في «سطور» بالثواني (٠٫٢–٤٫٠ بخطوة ٠٫١، افتراضي ١٫٥) — مخزّن بعشرات الثواني. */
+    var photoLineDelay by mutableStateOf(run {
+        val stored = sp.getInt("photo_line_delay_t", -1)
+        when {
+            stored >= 0 -> stored.coerceIn(2, 40) / 10f
+            sp.contains("photo_line_delay") -> {
+                // ترحيل من إعداد ٥٫٥٨ القديم (ثواني صحيحة ١–٤)
+                val tenths = sp.getInt("photo_line_delay", 2).coerceIn(1, 4) * 10
+                sp.edit().putInt("photo_line_delay_t", tenths).apply()
+                tenths / 10f
+            }
+            else -> 15 / 10f
+        }
+    })
+        private set
+
+    /** ٥٫٥٩: فتح محرر الصورة على وضع «سطور» افتراضيًا (زي المعاينة المعتمدة) — افتراضيًا مفعّل. */
+    var photoLinesDefault by mutableStateOf(bool("photo_lines_default", true))
         private set
 
     /** ٥٫٥٨: شكل القلم في محرر الصورة — pen (حبر) / pencil (رصاص) / brush (فرشاة). */
@@ -926,10 +943,16 @@ class Settings(ctx: Context) {
     }
 
     @JvmName("updatePhotoLineDelay")
-    fun setPhotoLineDelay(v: Int) {
-        val m = v.coerceIn(1, 4)
-        photoLineDelay = m
-        sp.edit().putInt("photo_line_delay", m).apply()
+    fun setPhotoLineDelay(v: Float) {
+        val t = (v * 10f).roundToInt().coerceIn(2, 40)
+        photoLineDelay = t / 10f
+        sp.edit().putInt("photo_line_delay_t", t).apply()
+    }
+
+    @JvmName("updatePhotoLinesDefault")
+    fun setPhotoLinesDefault(v: Boolean) {
+        photoLinesDefault = v
+        sp.edit().putBoolean("photo_lines_default", v).apply()
     }
 
     @JvmName("updatePhotoPenStyle")

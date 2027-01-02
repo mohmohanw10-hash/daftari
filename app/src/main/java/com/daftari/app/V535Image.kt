@@ -2,6 +2,8 @@
 package com.daftari.app
 
 import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Color as AndroidColor
 import android.graphics.Matrix
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -29,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -226,10 +229,11 @@ fun V535ImageEditScreen(
         mutableStateOf(if (hasSaved) emptyList() else Ink.parse(block.annotation))
     }
     var current by remember { mutableStateOf<List<Offset>>(emptyList()) }
-    var currentStrip by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var color by remember { mutableStateOf(Ink.colors.first()) }
     var thick by remember { mutableStateOf(2) }
-    var mode by remember { mutableStateOf("draw") }
+    val settings = remember { Settings(context) }
+    // ٥٫٥٩: محرر الصورة يفتح على وضع «سطور» افتراضيًا (زي المعاينة المعتمدة) — يتقفل من الإعدادات
+    var mode by remember { mutableStateOf(if (settings.photoLinesDefault) "lines" else "draw") }
     var zoom by remember { mutableStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     var cropA by remember { mutableStateOf<Offset?>(null) }
@@ -238,29 +242,34 @@ fun V535ImageEditScreen(
     var edited by remember { mutableStateOf(false) }
     var openMenu by remember { mutableStateOf("") }
     var areaPx by remember { mutableStateOf(IntSize.Zero) }
-    // ٥٫٥٦ + ٥٫٥٨: إعدادات محرر الصورة — تحسين خفيف جدًا + وضع تلقائي + طريقة «سطور» + التأخير + شكل القلم
-    val settings = remember { Settings(context) }
+    // ٥٫٥٦ + ٥٫٥٨ + ٥٫٥٩: إعدادات محرر الصورة — تحسين خفيف جدًا + وضع تلقائي + تأخير «سطور» + شكل القلم
     val beautify = settings.photoInkBeautify
     val autoFit = settings.photoAutoFit
-    val lineMode = settings.photoLineMode
-    val lineDelaySec = settings.photoLineDelay
+    // ٥٫٥٩: تأخير التثبيت ٠٫٢–٤ ثواني بخطوة ٠٫١ (يتعدّل من هنا ومن الإعدادات)
+    var lineDelaySec by remember { mutableStateOf(settings.photoLineDelay) }
     var penStyle by remember { mutableStateOf(settings.photoPenStyle) }
     var userZoomed by remember { mutableStateOf(false) }
-    // ٥٫٥٦: «كتابة باليد في سطور» — أعلى السطر الحالي ونقطة الإدراج من اليمين (٠..١)
-    var lineTop by remember { mutableStateOf(V556HandLines.TOP) }
-    var lineCursorX by remember { mutableStateOf(V556HandLines.RIGHT) }
-    var lineMarks by remember { mutableStateOf<List<Triple<Int, Float, Float>>>(emptyList()) }
-    // ٥٫٥٨: الكتابة المستنية للتثبيت (قبل ما تتصغّر وتترصّ في السطر) — بتتثبت بعد التأخير أو بـ «↵»
+    // ٥٫٥٩: «سطور» مباشرة على الصورة — أعلى السطر الحالي (y) والمؤشر من اليمين (x) بإحداثيات ٠..١
+    var lineTop by remember { mutableStateOf(V559HandLines.TOP) }
+    var lineCursorX by remember { mutableStateOf(1f - V559HandLines.MARGIN) }
+    var lineStarted by remember { mutableStateOf(false) }
+    // ٥٫٥٩: لقطات حالة السطر قبل كل كلمة — ↶ يرجّع المؤشر لمكان الكلمة الممسوحة والجديدة تحل مكانها
+    var lineUndo by remember { mutableStateOf<List<V559HandLines.Snap>>(emptyList()) }
+    // ٥٫٥٩: الكتابة المستنية للتثبيت (قبل ما تتصغّر وتترصّ في السطر) — بتتثبت بعد التأخير أو بـ «↵»
     var pending by remember { mutableStateOf<List<InkStroke>>(emptyList()) }
     var pendingSeq by remember { mutableStateOf(0) }
+    // ٥٫٥٩: والإصبع على الشاشة؟ المؤقّت يستنى لما ترفعه (زي المعاينة) عشان تكمّل الكلمة/النقط
+    var inGesture by remember { mutableStateOf(false) }
 
     fun resetLines() {
-        lineTop = V556HandLines.TOP
-        lineCursorX = V556HandLines.RIGHT
-        lineMarks = emptyList()
+        lineTop = V559HandLines.TOP
+        lineCursorX = 1f - V559HandLines.MARGIN
+        lineStarted = false
+        lineUndo = emptyList()
         pending = emptyList()
         pendingSeq++
-        currentStrip = emptyList()
+        inGesture = false
+        current = emptyList()
     }
 
     fun applyFitIfAuto(bm: Bitmap?) {
@@ -271,51 +280,28 @@ fun V535ImageEditScreen(
         }
     }
 
-    /** ٥٫٥٨: تثبيت الكتابة المستنية في السطر المتدفق (placePx لشريط الكتابة، place للتثبيت المباشر). */
+    /** ٥٫٥٩: تثبيت الكلمة المستنية في السطر المتدفق — نفس منطق المعاينة المعتمدة (V559HandLines). */
     fun commitPending() {
         val list = pending
         if (list.isEmpty()) return
         val bm = bmp ?: return
-        val w = bm.width
-        val h = bm.height
-        var top = lineTop
-        var cx = lineCursorX
-        val added = ArrayList<InkStroke>()
-        val marks = ArrayList<Triple<Int, Float, Float>>()
-        for (st in list) {
-            val th = (st.width / 4f).roundToInt().coerceIn(1, 3)
-            val placed = if (lineMode == "strip") {
-                val k0 = if (areaPx.width > 0) w.toFloat() / areaPx.width.toFloat() else 1f
-                V558HandLines.placePx(
-                    st.points.map { Offset(it.x * k0, it.y * k0) },
-                    w, h, st.color, th, top, cx, st.kind
-                )
-            } else {
-                V558HandLines.place(st.points, w, h, st.color, th, top, cx, st.kind)
-            }
-            val ns = placed.stroke
-            if (ns != null) {
-                marks.add(Triple(strokes.size + added.size, top, cx))
-                added.add(ns)
-                top = placed.lineTop
-                cx = placed.cursorX
-            }
-        }
-        if (added.isNotEmpty()) {
-            strokes = strokes + added
-            lineMarks = lineMarks + marks
-            lineTop = top
-            lineCursorX = cx
-            edited = true
-        }
+        val placed = V559HandLines.commit(list, bm.width, bm.height, lineTop, lineCursorX, lineStarted)
         pending = emptyList()
         pendingSeq++
+        if (placed == null) return
+        // ٥٫٥٩: لقطة قبل التثبيت — ↶ بيرجّع المؤشر لمكان الكلمة الممسوحة عشان الجديدة تحل مكانها
+        lineUndo = lineUndo + V559HandLines.Snap(lineCursorX, lineTop, lineStarted, strokes.size)
+        strokes = strokes + placed.strokes
+        lineTop = placed.lineTop
+        lineCursorX = placed.cursorX
+        lineStarted = true
+        edited = true
     }
 
-    // ٥٫٥٨: مؤقّت التثبيت — أول ما تسكت مدة التأخير (١–٤ ثواني) الكتابة المستنية تثبت لوحدها
-    LaunchedEffect(pendingSeq) {
-        if (pending.isNotEmpty()) {
-            delay(lineDelaySec.coerceIn(1, 4) * 1000L)
+    // ٥٫٥٩: مؤقّت التثبيت — أول ما تسكت مدة التأخير (٠٫٢–٤ ثواني) الكلمة تتصغّر وتترصّ في السطر لوحدها
+    LaunchedEffect(pendingSeq, inGesture, lineDelaySec) {
+        if (pending.isNotEmpty() && !inGesture) {
+            delay((lineDelaySec.coerceIn(0.2f, 4f) * 1000f).toLong())
             commitPending()
         }
     }
@@ -350,7 +336,7 @@ fun V535ImageEditScreen(
             applyFitIfAuto(out)
             cropA = null
             cropB = null
-            mode = "draw"
+            mode = if (mode == "lines") "lines" else "draw"
             edited = true
         } catch (e: Exception) {
             ToastCompat.show(context, "مش قادر أدوّر الصورة")
@@ -387,7 +373,7 @@ fun V535ImageEditScreen(
         pan = Offset.Zero
         userZoomed = false
         applyFitIfAuto(out)
-        mode = "draw"
+        mode = if (mode == "lines") "lines" else "draw"
         edited = true
         ToastCompat.show(context, "اتقصّت الصورة")
     }
@@ -406,14 +392,23 @@ fun V535ImageEditScreen(
             val out = withContext(Dispatchers.IO) {
                 try {
                     val done = V555Ink.bake(src, strokesNow, beautify)
+                    // ٥٫٥٩: الحفظ JPG جودة ٩٠ (~١–٢ ميجا بدل PNG ١٢ ميجا) مع الحفاظ على جودة الصورة الأساسية
                     val f = File(
                         ImageAnnotate.shotsDir(context),
-                        "note-img-" + System.currentTimeMillis() + ".png"
+                        "note-img-" + System.currentTimeMillis() + ".jpg"
                     )
+                    val flat = if (done.hasAlpha()) {
+                        val bg = Bitmap.createBitmap(done.width, done.height, Bitmap.Config.ARGB_8888)
+                        val cc = AndroidCanvas(bg)
+                        cc.drawColor(AndroidColor.WHITE)
+                        cc.drawBitmap(done, 0f, 0f, null)
+                        done.recycle()
+                        bg
+                    } else done
                     FileOutputStream(f).use {
-                        done.compress(Bitmap.CompressFormat.PNG, 95, it)
+                        flat.compress(Bitmap.CompressFormat.JPEG, 90, it)
                     }
-                    done.recycle()
+                    flat.recycle()
                     f
                 } catch (e: Exception) {
                     null
@@ -478,22 +473,18 @@ fun V535ImageEditScreen(
                                     userZoomed = true
                                 }
                             }
-                            "draw", "lines" -> Modifier.pointerInput(color, thick, bmp, mode, lineMode, penStyle) {
-                                // ٥٫٥٣: رسم مباشر من أول لمسة + عينات تاريخية + تعبئة الفراغات = خط متصل وحساسية أعلى
+                            "draw", "lines" -> Modifier.pointerInput(color, thick, bmp, mode, penStyle) {
+                                // ٥٫٥٣ + ٥٫٥٩: رسم مباشر من أول لمسة — في «سطور» بنكتب على الصورة نفسها زي المعاينة
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
                                     val bm = bmp ?: return@awaitEachGesture
                                     val w = size.width.toFloat().coerceAtLeast(1f)
                                     val h = size.height.toFloat().coerceAtLeast(1f)
                                     val vr = imgViewRect(w, h, bm.width, bm.height, zoom, pan)
-                                    val stripMode = mode == "lines" && lineMode == "strip"
-                                    val stripTop = h * 0.76f
-                                    if (stripMode && down.position.y < stripTop) {
-                                        // كلام: الكتابة في وضع «سطور» بالشريط تحت بس
-                                        return@awaitEachGesture
-                                    }
+                                    val linesMode = mode == "lines"
+                                    if (linesMode) inGesture = true
+                                    try {
                                     fun norm(p: Offset) = imgToBmp(p, vr)
-                                    fun clampStrip(p: Offset) = Offset(p.x.coerceIn(0f, w), p.y.coerceIn(stripTop, h))
                                     val pts = ArrayList<Offset>()
                                     // ٥٫٥٨: تنعيم اللمس خفيف جدًا (٠٫٧٢ متابعة) — سنان الحروف تفضل زي ما هي
                                     var filtered: Offset? = null
@@ -504,10 +495,10 @@ fun V535ImageEditScreen(
                                             fp.y + (raw.y - fp.y) * 0.72f
                                         )
                                         filtered = np
-                                        if (stripMode) pushDrawSample(pts, np, 1.2f) else pushDrawSample(pts, np, 0.0022f)
+                                        pushDrawSample(pts, np, 0.0022f)
                                     }
-                                    addPoint(if (stripMode) clampStrip(down.position) else norm(down.position))
-                                    if (stripMode) currentStrip = pts.toList() else current = pts.toList()
+                                    addPoint(norm(down.position))
+                                    current = pts.toList()
                                     val pid = down.id
                                     down.consume()
                                     while (true) {
@@ -518,29 +509,32 @@ fun V535ImageEditScreen(
                                             ch.consume()
                                             break
                                         }
-                                        ch.historical.forEach { hst ->
-                                            addPoint(if (stripMode) clampStrip(hst.position) else norm(hst.position))
-                                        }
-                                        addPoint(if (stripMode) clampStrip(ch.position) else norm(ch.position))
-                                        if (stripMode) currentStrip = pts.toList() else current = pts.toList()
+                                        ch.historical.forEach { hst -> addPoint(norm(hst.position)) }
+                                        addPoint(norm(ch.position))
+                                        current = pts.toList()
                                         ch.consume()
                                     }
                                     if (pts.isNotEmpty()) {
                                         val col = color
                                         val t = thick
                                         val st = InkStroke(pts.toList(), col, width = 4f * t, kind = penStyle)
-                                        if (mode == "lines") {
-                                            // ٥٫٥٨: تستنى شوية (التأخير ١–٤ ثواني) قبل ما تتثبت في السطر — تقدر ترفع إيدك
-                                            // وتحطها تاني تكمّل الكلمة/النقط، أو تدوس «↵» تثبتها حالًا
+                                        if (linesMode) {
+                                            // ٥٫٥٩: تستنى شوية (التأخير) قبل ما تتصغّر وتتثبت في السطر — تقدر ترفع
+                                            // إيدك وتحطها تاني تكمّل الكلمة/النقط، أو تدوس «↵» تثبتها حالًا
                                             pending = pending + st
                                             pendingSeq++
+                                            inGesture = false
                                         } else {
                                             strokes = strokes + st
                                             edited = true
                                         }
+                                    } else if (linesMode) {
+                                        inGesture = false
                                     }
                                     current = emptyList()
-                                    currentStrip = emptyList()
+                                    } finally {
+                                        if (linesMode) inGesture = false
+                                    }
                                 }
                             }
                             "crop" -> Modifier.pointerInput(bmp) {
@@ -585,76 +579,29 @@ fun V535ImageEditScreen(
                 val penBmp = (cur.width / 170f).coerceAtLeast(3f)
                 val penScreen = (penBmp * (vr.w / cur.width.toFloat())).coerceAtLeast(1f)
                 if (mode != "crop") {
-                    val liveStroke = InkStroke(current, color, width = 4f * thick, kind = penStyle)
-                    val allDrawn = if (current.isNotEmpty()) strokes + listOf(liveStroke) else strokes
+                    // ٥٫٥٩: في «سطور» الكتابة وقت الرسم بتبان بنص السمك (عشان الكلام ياخد مكان أكبر)
+                    val thin = if (mode == "lines") V559HandLines.LIVE_THIN else 1f
+                    val extra = ArrayList<InkStroke>()
+                    if (mode == "lines") {
+                        for (st in pending) extra.add(st.copy(width = st.width * V559HandLines.LIVE_THIN))
+                    }
+                    if (current.isNotEmpty()) {
+                        extra.add(InkStroke(current, color, width = 4f * thick * thin, kind = penStyle))
+                    }
                     drawTaperedInk(
-                        allDrawn,
+                        strokes + extra,
                         penScreen,
                         { imgToScreen(it, vr) },
                         beautify
                     )
-                    if (mode == "lines") {
-                        if (lineMode == "strip") {
-                            // ٥٫٥٨: شريط الكتابة — شريط نصف شفاف تحت الصورة، بتكتب فيه حر والكلام بيتجمع ويترصّ في السطر
-                            val top = size.height * 0.76f
-                            drawRect(
-                                color = Color(0x4D101820),
-                                topLeft = Offset(0f, top),
-                                size = Size(size.width, size.height - top)
-                            )
-                            drawLine(
-                                color = Color(0x88FFFFFF),
-                                start = Offset(0f, top),
-                                end = Offset(size.width, top),
-                                strokeWidth = 2f
-                            )
-                            val stripList = if (currentStrip.isNotEmpty()) {
-                                pending + listOf(InkStroke(currentStrip, color, width = 4f * thick, kind = penStyle))
-                            } else pending
-                            if (stripList.isNotEmpty()) {
-                                drawTaperedInk(stripList, penScreen, { it }, beautify, alphaMult = 0.95f)
-                            }
-                        } else {
-                            // التثبيت المباشر: الكتابة لسه مكانها اللي كتبته لحد ما تثبت
-                            if (pending.isNotEmpty()) {
-                                drawTaperedInk(pending, penScreen, { imgToScreen(it, vr) }, beautify, alphaMult = 0.92f)
-                            }
-                        }
-                        // معاينة مصغّرة لنفس الكتابة وهي واقفة في مكانها النهائي في السطر (نصف شفافة)
-                        if (pending.isNotEmpty()) {
-                            val preview = ArrayList<InkStroke>()
-                            var top0 = lineTop
-                            var cx0 = lineCursorX
-                            for (st in pending) {
-                                val th = (st.width / 4f).roundToInt().coerceIn(1, 3)
-                                val placed = if (lineMode == "strip") {
-                                    val k0 = if (areaPx.width > 0) cur.width.toFloat() / areaPx.width.toFloat() else 1f
-                                    V558HandLines.placePx(
-                                        st.points.map { Offset(it.x * k0, it.y * k0) },
-                                        cur.width, cur.height, st.color, th, top0, cx0, st.kind
-                                    )
-                                } else {
-                                    V558HandLines.place(st.points, cur.width, cur.height, st.color, th, top0, cx0, st.kind)
-                                }
-                                val ns = placed.stroke
-                                if (ns != null) {
-                                    preview.add(ns)
-                                    top0 = placed.lineTop
-                                    cx0 = placed.cursorX
-                                }
-                            }
-                            if (preview.isNotEmpty()) {
-                                drawTaperedInk(preview, penScreen, { imgToScreen(it, vr) }, beautify, alphaMult = 0.55f)
-                            }
-                        }
-                        if (current.isEmpty() && currentStrip.isEmpty()) {
-                            // ٥٫٥٦: مؤشر مكان الكتابة في السطر (خط قصير + خط سفلي خفيف)
-                            val cTop = imgToScreen(Offset(lineCursorX, lineTop), vr)
-                            val cBot = imgToScreen(Offset(lineCursorX, lineTop + V556HandLines.LINE_H), vr)
-                            val cLeft = imgToScreen(Offset(V556HandLines.LEFT, lineTop + V556HandLines.LINE_H), vr)
-                            drawLine(Color(0x998CFFD0), cTop, cBot, strokeWidth = 2f)
-                            drawLine(Color(0x448CFFD0), cBot, cLeft, strokeWidth = 1.5f)
-                        }
+                    if (mode == "lines" && current.isEmpty()) {
+                        // ٥٫٥٩: مؤشر مكان الكتابة في السطر (خط قصير + خط سفلي خفيف)
+                        val curX = if (lineStarted) lineCursorX else (1f - V559HandLines.MARGIN)
+                        val cTop = imgToScreen(Offset(curX, lineTop), vr)
+                        val cBot = imgToScreen(Offset(curX, lineTop + V559HandLines.TARGET_H), vr)
+                        val cLeft = imgToScreen(Offset(V559HandLines.MARGIN, lineTop + V559HandLines.TARGET_H), vr)
+                        drawLine(Color(0x998CFFD0), cTop, cBot, strokeWidth = 2f)
+                        drawLine(Color(0x448CFFD0), cBot, cLeft, strokeWidth = 1.5f)
                     }
                 } else {
                     val a = cropA
@@ -749,10 +696,9 @@ fun V535ImageEditScreen(
                     ToastCompat.show(context, "اسحب بإصبعك للتحريك — والتكبير بإصبعين أو من السلايدر يمين")
                 }
                 current = emptyList()
-                currentStrip = emptyList()
             }
 
-            // ٥٫٥٦ + ٥٫٥٨: وضع «كتابة باليد في سطور» — الكتابة تستنى التأخير وبعدين تتصغّر وتترصّ في السطر
+            // ٥٫٥٦ + ٥٫٥٩: وضع «سطور» — الكتابة مباشرة على الصورة تستنى التأخير وبعدين تتصغّر وتترصّ في السطر
             EditChip(
                 label = if (mode == "lines") "✓ سطور" else "✍ سطور"
             ) {
@@ -763,23 +709,48 @@ fun V535ImageEditScreen(
                     mode = "lines"
                     cropA = null
                     cropB = null
-                    val how = if (lineMode == "strip") "شريط الكتابة تحت الصورة" else "التثبيت المباشر"
                     ToastCompat.show(
                         context,
-                        "وضع سطور ($how): اكتب والكلمة تتثبت لوحدها بعد ${lineDelaySec.coerceIn(1, 4)} ثانية سكوت، أو اضغط «↵»"
+                        "وضع سطور: اكتب الكلمة كبيرة على الصورة — تتصغّر وتترصّ في السطر بعد ${V559HandLines.delayLabel(lineDelaySec)} سكوت، أو اضغط «↵»"
                     )
                 }
                 current = emptyList()
-                currentStrip = emptyList()
             }
             if (mode == "lines") {
                 EditChip(label = "↵ تثبيت/سطر جديد") {
                     if (pending.isNotEmpty()) commitPending()
-                    val nl = V556HandLines.newLine(lineTop)
+                    val nl = V559HandLines.newLine(lineTop)
                     lineTop = nl.first
                     lineCursorX = nl.second
+                    lineStarted = true
                     current = emptyList()
-                    currentStrip = emptyList()
+                }
+                // ٥٫٥٩: تأخير التثبيت ٠٫٢–٤ ثواني بخطوة ٠٫١ — من هنا مباشرة زي المعاينة
+                Box {
+                    EditChip(label = "⏱ " + V559HandLines.delayLabel(lineDelaySec)) {
+                        openMenu = if (openMenu == "delay") "" else "delay"
+                    }
+                    DropdownMenu(expanded = openMenu == "delay", onDismissRequest = { openMenu = "" }) {
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                            Text(
+                                "التأخير قبل التثبيت: " + V559HandLines.delayLabel(lineDelaySec) + " ثانية",
+                                fontSize = 11.sp
+                            )
+                            Slider(
+                                value = lineDelaySec,
+                                onValueChange = { v ->
+                                    val snapped = (kotlin.math.round(v * 10f) / 10f).coerceIn(0.2f, 4f)
+                                    if (snapped != lineDelaySec) {
+                                        lineDelaySec = snapped
+                                        settings.setPhotoLineDelay(snapped)
+                                    }
+                                },
+                                valueRange = 0.2f..4f,
+                                steps = 37,
+                                modifier = Modifier.width(220.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -793,7 +764,6 @@ fun V535ImageEditScreen(
                     cropA = null
                     cropB = null
                     current = emptyList()
-                    currentStrip = emptyList()
                     ToastCompat.show(context, "اسحب بإصبعك على الصورة تحدد منطقة القص وبعدين اضغط «قص» تاني")
                 }
             }
@@ -974,15 +944,17 @@ fun V535ImageEditScreen(
                 if (pending.isNotEmpty()) {
                     pending = pending.dropLast(1)
                     pendingSeq++
+                } else if (mode == "lines" && lineUndo.isNotEmpty()) {
+                    // ٥٫٥٩: يرجع المؤشر لمكان الكلمة الممسوحة والكلمة الجديدة تحل مكانها مش تسيب فراغ
+                    val u = lineUndo.last()
+                    lineUndo = lineUndo.dropLast(1)
+                    strokes = strokes.take(u.strokeCount.coerceIn(0, strokes.size))
+                    lineCursorX = u.cursorX
+                    lineTop = u.lineTop
+                    lineStarted = u.hasLine
+                    edited = true
                 } else if (strokes.isNotEmpty()) {
-                    val lastIdx = strokes.size - 1
                     strokes = strokes.dropLast(1)
-                    val m = lineMarks.lastOrNull()
-                    if (m != null && m.first == lastIdx) {
-                        lineTop = m.second
-                        lineCursorX = m.third
-                        lineMarks = lineMarks.dropLast(1)
-                    }
                 }
             }
             EditIconBtn("🗑") {
@@ -1003,7 +975,7 @@ fun V535ImageEditScreen(
                     cropA = null
                     cropB = null
                     resetLines()
-                    mode = "draw"
+                    mode = if (mode == "lines") "lines" else "draw"
                     edited = true
                     ToastCompat.show(context, "رجعت للصورة الأصلية")
                 }

@@ -786,9 +786,12 @@ fun GuideScreen(onClose: () -> Unit) {
             v558GuideCards.forEach { c ->
                 GuideCard(q, c.title, c.body)
             }
+            v559GuideCards.forEach { c ->
+                GuideCard(q, c.title, c.body)
+            }
             Spacer(Modifier.height(10.dp))
             Text(
-                "الإصدار ٥٫٥٨ • " + Tools.date(System.currentTimeMillis()),
+                "الإصدار ٥٫٥٩ • " + Tools.date(System.currentTimeMillis()),
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(bottom = 30.dp)
             )
