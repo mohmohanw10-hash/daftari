@@ -23,6 +23,7 @@ object AudioTextWidget {
             7951,
             Intent(ctx, AudioTextActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                putExtra(AudioTextActivity.EXTRA_MODE, AudioTextActivity.MODE_FILE)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -34,6 +35,38 @@ object AudioTextWidget {
         runCatching {
             val manager = AppWidgetManager.getInstance(ctx) ?: return
             val ids = manager.getAppWidgetIds(ComponentName(ctx, AudioTextWidgetProvider::class.java))
+            ids?.forEach { render(ctx, manager, it) }
+        }
+    }
+}
+
+/** ٥٫٥٨: ويدجت «تحويل مباشر» — دوسة تفتح التسجيل المباشر (كلام → نص وهو بيتكلم). */
+class AudioLiveWidgetProvider : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        for (id in ids) AudioLiveWidget.render(context, manager, id)
+    }
+}
+
+object AudioLiveWidget {
+    fun render(ctx: Context, manager: AppWidgetManager, id: Int) {
+        val views = RemoteViews(ctx.packageName, R.layout.widget_audio_live)
+        val pending = PendingIntent.getActivity(
+            ctx,
+            7955,
+            Intent(ctx, AudioTextActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                putExtra(AudioTextActivity.EXTRA_MODE, AudioTextActivity.MODE_LIVE)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        views.setOnClickPendingIntent(R.id.w_audio_live_root, pending)
+        manager.updateAppWidget(id, views)
+    }
+
+    fun updateAll(ctx: Context) {
+        runCatching {
+            val manager = AppWidgetManager.getInstance(ctx) ?: return
+            val ids = manager.getAppWidgetIds(ComponentName(ctx, AudioLiveWidgetProvider::class.java))
             ids?.forEach { render(ctx, manager, it) }
         }
     }

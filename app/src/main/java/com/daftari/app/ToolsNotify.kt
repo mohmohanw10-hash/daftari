@@ -50,7 +50,9 @@ object ToolsNotify {
         StripTool("clipboard", "حافظة النصوص", "نصوص", R.drawable.ic_daf_clipboard),
         StripTool("tasbih", "المسبحة", "مسبحة", R.drawable.ic_daf_tasbih),
         StripTool("calc", "الحاسبة", "حاسبة", R.drawable.ic_daf_calc),
-        StripTool("scan", "الماسح", "ماسح", R.drawable.ic_daf_scan)
+        StripTool("scan", "الماسح", "ماسح", R.drawable.ic_daf_scan),
+        StripTool("audio_file", "ملف صوتي → نص", "صوت", R.drawable.ic_daf_audio_text),
+        StripTool("audio_live", "تحويل مباشر (كلام → نص)", "مباشر", R.drawable.ic_daf_mic)
     )
 
     /** ٥٫٥١: صفين — الصف الأول ٨ رموز (٠–٧) والصف التاني ٨ رموز (٨–١٥) = ١٦ أداة. */
@@ -305,6 +307,26 @@ object ToolsNotify {
                 i.putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_TOOLS)
                 i.putExtra(MainActivity.EXTRA_SUBTAB, "scan")
             }
+            "audio_file" -> PendingIntent.getActivity(
+                ctx,
+                code,
+                Intent(ctx, AudioTextActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    putExtra(AudioTextActivity.EXTRA_MODE, AudioTextActivity.MODE_FILE)
+                    putExtra(MainActivity.EXTRA_FROM_STRIP, true)
+                },
+                flags()
+            )
+            "audio_live" -> PendingIntent.getActivity(
+                ctx,
+                code,
+                Intent(ctx, AudioTextActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    putExtra(AudioTextActivity.EXTRA_MODE, AudioTextActivity.MODE_LIVE)
+                    putExtra(MainActivity.EXTRA_FROM_STRIP, true)
+                },
+                flags()
+            )
             "quick_note" -> PendingIntent.getActivity(
                 ctx,
                 code,

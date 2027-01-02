@@ -93,16 +93,59 @@ private fun v556Beautify(pts: List<Offset>, fullW: Float): List<Offset> {
     if (pts.size < 3) return pts
     val total = v556PathLength(pts)
     if (total < 1e-3f) return pts
-    var cur = v556Resample(pts, max(total / 64f, fullW * 0.18f))
-    cur = v556SmoothPass(cur)
+    // ٥٫٥٨: عينات أدق (تحفظ سنان الحروف) + تنعيم خفيف جدًا (١٨٪) مرة واحدة — مفيش أي تغيير في شكل الحرف
+    var cur = v556Resample(pts, max(total / 120f, fullW * 0.12f))
+    cur = v558LightSmooth(cur)
     return cur
+}
+
+/** ٥٫٥٨: تنعيم خفيف جدًا — كل نقطة تتحرك ١٨٪ بس ناحية متوسط جيرانها، فالسنان والزوايا تفضل زي ما هي. */
+private fun v558LightSmooth(pts: List<Offset>): List<Offset> {
+    if (pts.size < 3) return pts
+    val out = ArrayList<Offset>(pts.size)
+    out.add(pts.first())
+    for (i in 1 until pts.size - 1) {
+        val a = pts[i - 1]
+        val b = pts[i]
+        val c = pts[i + 1]
+        val mx = (a.x + c.x) / 2f
+        val my = (a.y + c.y) / 2f
+        out.add(Offset(b.x + (mx - b.x) * 0.18f, b.y + (my - b.y) * 0.18f))
+    }
+    out.add(pts.last())
+    return out
+}
+
+/** ٥٫٥٨: أنواع الأقلام الجديدة — رصاص (أرفع وشبه شفاف) وفرشاة (أسمك بأطراف مستدقة وانتفاخ في النص). */
+private fun v558KindMult(kind: String): Float = when (kind) {
+    "marker" -> 1.9f
+    "highlighter" -> 2.8f
+    "pencil" -> 0.62f
+    "brush" -> 1.35f
+    else -> 1f
+}
+
+private fun v558KindAlphaC(kind: String): Float = when (kind) {
+    "highlighter" -> 0.38f
+    "marker" -> 0.92f
+    "pencil" -> 0.82f
+    "brush" -> 1f
+    else -> 1f
+}
+
+private fun v558KindAlphaI(kind: String): Int = when (kind) {
+    "highlighter" -> 95
+    "marker" -> 235
+    "pencil" -> 215
+    "brush" -> 255
+    else -> 255
 }
 
 /**
  * ٥٫٥٧: السماكة — مع «تحسين الخط» شبه منتظمة (٨٠٪–١٠٠٪) بأطراف مستدقة بخفة،
  * ومن غيره استدباق خفيف بس: الطرف يفضل ≥ ٦٥٪ من السمك (مش زي الشعر).
  */
-private fun v555Widths(pts: List<Offset>, fullW: Float, beautify: Boolean): FloatArray {
+private fun v555Widths(pts: List<Offset>, fullW: Float, beautify: Boolean, brush: Boolean = false): FloatArray {
     val n = pts.size
     val w = FloatArray(n)
     if (n == 0) return w
@@ -117,6 +160,19 @@ private fun v555Widths(pts: List<Offset>, fullW: Float, beautify: Boolean): Floa
     val total = cum[n - 1]
     if (total < 0.5f) {
         for (i in 0 until n) w[i] = fullW
+        return w
+    }
+    if (brush) {
+        // ٥٫٥٨: فرشاة — أطراف رفيعة وانتفاخ في نص الضربة زي الفرشاة الحقيقية
+        val tIn = min(total * 0.16f, fullW * 2.2f).coerceAtLeast(0.01f)
+        val tOut = min(total * 0.22f, fullW * 3.0f).coerceAtLeast(0.01f)
+        for (i in 0 until n) {
+            val sLen = cum[i]
+            val a = v555Ease(sLen / tIn)
+            val b = v555Ease((total - sLen) / tOut)
+            val bulge = 0.62f + 0.38f * kotlin.math.sin(Math.PI * (sLen / total).toDouble()).toFloat()
+            w[i] = fullW * (0.22f + 0.78f * min(a, b)) * bulge
+        }
         return w
     }
     if (beautify) {
@@ -154,7 +210,8 @@ private fun v556Build(
     beautify: Boolean,
     left: MutableList<Offset>,
     right: MutableList<Offset>,
-    ptsOut: MutableList<Offset>
+    ptsOut: MutableList<Offset>,
+    brush: Boolean = false
 ): V556Geo {
     left.clear()
     right.clear()
@@ -177,7 +234,7 @@ private fun v556Build(
     val shaped: List<Offset> = if (beautify) v556Beautify(ptsIn, fullW) else v555Smooth(ptsIn)
     val pts = if (shaped.size < 2) ptsIn else shaped
     ptsOut.addAll(pts)
-    val ws = v555Widths(pts, fullW, beautify)
+    val ws = v555Widths(pts, fullW, beautify, brush)
     val n = pts.size
     for (i in 0 until n) {
         val prev = pts[max(i - 1, 0)]
@@ -206,19 +263,20 @@ fun DrawScope.drawTaperedInk(
     strokes: List<InkStroke>,
     widthPx: Float,
     map: (Offset) -> Offset,
-    beautify: Boolean = true
+    beautify: Boolean = true,
+    alphaMult: Float = 1f
 ) {
     val left = ArrayList<Offset>()
     val right = ArrayList<Offset>()
     val pts = ArrayList<Offset>()
     for (s in strokes) {
         if (s.points.isEmpty()) continue
-        val mult = when (s.kind) { "marker" -> 1.9f; "highlighter" -> 2.8f; else -> 1f }
-        val alpha = when (s.kind) { "highlighter" -> 0.38f; "marker" -> 0.92f; else -> 1f }
+        val mult = v558KindMult(s.kind)
+        val alpha = (v558KindAlphaC(s.kind) * alphaMult).coerceIn(0f, 1f)
         val color = Color(s.color).copy(alpha = alpha)
         val fullW = (widthPx * (s.width / 4f) * mult).coerceAtLeast(1f)
         val raw = s.points.map(map)
-        val geo = v556Build(raw, fullW, beautify, left, right, pts)
+        val geo = v556Build(raw, fullW, beautify, left, right, pts, s.kind == "brush")
         if (geo.dot) {
             drawCircle(color = color, radius = max(geo.radius, 1f), center = geo.center)
             continue
@@ -248,8 +306,8 @@ object V555Ink {
         val pts = ArrayList<Offset>()
         for (s in strokes) {
             if (s.points.isEmpty()) continue
-            val mult = when (s.kind) { "marker" -> 1.9f; "highlighter" -> 2.8f; else -> 1f }
-            val alpha = when (s.kind) { "highlighter" -> 95; "marker" -> 235; else -> 255 }
+            val mult = v558KindMult(s.kind)
+            val alpha = v558KindAlphaI(s.kind)
             val fullW = (penWidth * (s.width / 4f) * mult).coerceAtLeast(1f)
             val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
                 color = s.color
@@ -257,7 +315,7 @@ object V555Ink {
                 style = AndroidPaint.Style.FILL
             }
             val raw = s.points.map { Offset(it.x * w, it.y * h) }
-            val geo = v556Build(raw, fullW, beautify, left, right, pts)
+            val geo = v556Build(raw, fullW, beautify, left, right, pts, s.kind == "brush")
             if (geo.dot) {
                 canvas.drawCircle(geo.center.x, geo.center.y, max(geo.radius, 1f), paint)
                 continue

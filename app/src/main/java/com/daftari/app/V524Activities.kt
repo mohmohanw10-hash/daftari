@@ -1,6 +1,11 @@
 package com.daftari.app
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -19,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -32,25 +38,44 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 
 /**
- * ٥٫٢٤: شاشة ويدجت «استخراج نص ملف صوتي».
- * تفتح منتقي ملف صوتي على طول، تستورد الملف في مجلد التطبيق، تفرّغه بـ Vosk
- * (في الخلفية مع شريط تقدّم وتحميل الموديل أول مرة لو ناقص)، وبعدين تحفظ النص
- * في ملاحظة جديدة وتنسخه على الحافظة وتفتح الملاحظة.
+ * ٥٫٥٨: أداة «ملف صوتي → نص» — وضعين:
+ *  🎤 تسجيل مباشر: تتكلم والكلام يتحول نص وهو بيتكلم (TinyASR live)، وبعد الإيقاف تمريرة تانية أدق
+ *     على نفس الصوت (full-context) بترقيم وحروف كبيرة وتوقيت كلمات.
+ *  📁 ملف صوتي: تختار ملف (m4a/mp3/wav…) ويتفرّغ بالكامل — TinyASR (بكشف اللغة تلقائيًا) أو Vosk.
+ * النتيجة تتحفظ ملاحظة بالنص (والتسجيل) وتتنسخ على الحافظة.
  */
 class AudioTextActivity : ComponentActivity() {
 
-    private var status by mutableStateOf("اختار ملف صوتي")
+    companion object {
+        const val EXTRA_MODE = "audio_text_mode"
+        const val MODE_FILE = "file"
+        const val MODE_LIVE = "live"
+    }
+
+    private var mode by mutableStateOf("")
+    private var status by mutableStateOf("اختار: 🎤 تسجيل مباشر أو 📁 ملف صوتي")
     private var pct by mutableIntStateOf(-1)
     private var error by mutableStateOf("")
     private var busy by mutableStateOf(false)
+    private var liveOn by mutableStateOf(false)
+    private var liveText by mutableStateOf("")
+    private var livePartial by mutableStateOf("")
+    private var finalText by mutableStateOf("")
+    private var langSel by mutableStateOf("ar")
+    private var savedId by mutableStateOf("")
     private var started by mutableStateOf(false)
+
+    @Volatile private var stopFlag = false
 
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) {
@@ -58,6 +83,11 @@ class AudioTextActivity : ComponentActivity() {
         } else {
             handle(uri)
         }
+    }
+
+    private val micPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startLiveInternal()
+        else error = "لازم تسمح بالمايك عشان التسجيل المباشر"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,61 +102,330 @@ class AudioTextActivity : ComponentActivity() {
                     Column(
                         Modifier
                             .fillMaxSize()
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.Center
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp)
                     ) {
+                        Text("🎤 ملف صوتي → نص", style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.height(4.dp))
                         Text(
-                            "🎧 استخراج نص ملف صوتي",
-                            style = MaterialTheme.typography.titleLarge
+                            "🎤 تسجيل مباشر يحوّل الكلام نص وهو بيتكلم، أو 📁 اختر ملف صوتي (m4a/mp3/wav) يتفرّغ بالكامل.",
+                            style = MaterialTheme.typography.bodySmall
                         )
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { startLive() },
+                                enabled = !busy && !liveOn
+                            ) { Text(if (liveOn) "● بيسجّل…" else "🎤 تسجيل مباشر") }
+                            OutlinedButton(
+                                onClick = { launchPicker() },
+                                enabled = !busy && !liveOn
+                            ) { Text("📁 اختيار ملف صوتي") }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        val langs: List<String> =
+                            if (mode == "file") listOf("auto", "ar", "en", "fr") else listOf("ar", "en", "fr")
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (lg in langs) {
+                                FilterChip(
+                                    selected = langSel == lg,
+                                    onClick = { langSel = lg },
+                                    label = {
+                                        Text(
+                                            if (lg == "auto") "تلقائي" else TinyAsr.langLabel(lg)
+                                        )
+                                    },
+                                    enabled = !busy && !liveOn
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
                         Text(status, style = MaterialTheme.typography.bodyMedium)
                         if (pct >= 0) {
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(6.dp))
                             LinearProgressIndicator(
                                 progress = (pct / 100f).coerceIn(0f, 1f),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
                         if (error.isNotBlank()) {
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(6.dp))
                             Text(error, color = MaterialTheme.colorScheme.error)
                         }
-                        Spacer(Modifier.height(16.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (!busy) {
-                                OutlinedButton(onClick = { launchPicker() }) {
-                                    Text(if (error.isNotBlank()) "جرّب ملف تاني" else "اختيار ملف")
+                        if (liveOn) {
+                            Spacer(Modifier.height(10.dp))
+                            OutlinedButton(onClick = {
+                                stopFlag = true
+                                status = "بوقف التسجيل وبجمّع النص…"
+                            }) { Text("⏹ إيقاف وإنهاء النص") }
+                        }
+                        val shown: String = when {
+                            finalText.isNotBlank() -> finalText
+                            liveText.isNotBlank() && livePartial.isNotBlank() -> liveText + " " + livePartial
+                            livePartial.isNotBlank() -> livePartial
+                            else -> liveText
+                        }
+                        if (shown.isNotBlank()) {
+                            Spacer(Modifier.height(12.dp))
+                            SelectionContainer {
+                                Text(shown, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                        if (finalText.isNotBlank() && !liveOn && !busy) {
+                            Spacer(Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = {
+                                    runCatching { Exporter.copy(this@AudioTextActivity, finalText) }
+                                    ToastCompat.show(this@AudioTextActivity, "اتنسخ النص ✓")
+                                }) { Text("📋 نسخ") }
+                                if (savedId.isNotBlank()) {
+                                    Button(onClick = { openNote(savedId) }) { Text("📝 فتح الملاحظة") }
                                 }
                             }
-                            TextButton(onClick = {
-                                if (!busy) finish()
-                            }) { Text("إغلاق") }
                         }
+                        Spacer(Modifier.height(16.dp))
+                        TextButton(onClick = { if (!busy && !liveOn) finish() }) { Text("إغلاق") }
                     }
                 }
             }
         }
         if (!started) {
             started = true
-            launchPicker()
+            when (intent?.getStringExtra(EXTRA_MODE) ?: "") {
+                MODE_LIVE -> {
+                    mode = "live"
+                    status = "جاري تجهيز التسجيل المباشر…"
+                    startLive()
+                }
+                MODE_FILE -> {
+                    mode = "file"
+                    launchPicker()
+                }
+                else -> {
+                    mode = ""
+                }
+            }
         }
     }
 
+    override fun onDestroy() {
+        stopFlag = true
+        super.onDestroy()
+    }
+
     private fun launchPicker() {
+        if (busy || liveOn) return
         try {
+            mode = "file"
             error = ""
             status = "اختار ملف صوتي من الجهاز"
+            if (langSel != "auto" && langSel != "ar" && langSel != "en" && langSel != "fr") langSel = "ar"
             picker.launch(arrayOf("audio/*"))
         } catch (e: Exception) {
             error = "مش قادر أفتح اختيار الملفات"
         }
     }
 
+    private fun startLive() {
+        if (liveOn || busy) return
+        mode = "live"
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            micPerm.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        startLiveInternal()
+    }
+
+    private fun startLiveInternal() {
+        if (liveOn) return
+        if (!TinyAsrNative.available) {
+            liveOn = false
+            error = "التسجيل المباشر محتاج مكتبة TinyASR — استخدم «📁 اختيار ملف صوتي» (بيشتغل بـ Vosk)."
+            status = "التسجيل المباشر مش متاح"
+            return
+        }
+        liveOn = true
+        busy = false
+        stopFlag = false
+        error = ""
+        liveText = ""
+        livePartial = ""
+        finalText = ""
+        savedId = ""
+        pct = -1
+        status = "جاري التسجيل… اتكلم عادي والنص بيتكتب لوحده"
+        val lang = if (langSel == "ar" || langSel == "en" || langSel == "fr") langSel else "ar"
+        val t = Thread {
+            var sess: TinyAsr.Live? = null
+            var audioRec: AudioRecord? = null
+            try {
+                if (!TinyAsr.isReady(applicationContext, lang)) {
+                    runOnUiThread { status = "بينزّل موديل TinyASR ${TinyAsr.langLabel(lang)} (~٣٥ ميجا) — مرة واحدة بس…" }
+                    ModelDownloads.begin("موديل TinyASR — ${TinyAsr.langLabel(lang)} (~٣٥ ميجا)") { }
+                    val ok = runCatching { runBlocking { TinyAsr.download(applicationContext, lang) } }
+                        .getOrDefault(false)
+                    if (!ok) {
+                        runOnUiThread {
+                            error = "مش قادر أنزّل موديل TinyASR — جرّب لما يكون فيه نت كويس"
+                            liveOn = false
+                            status = "محتاج الموديل"
+                        }
+                        return@Thread
+                    }
+                }
+                val sess0 = TinyAsr.sessionNew(applicationContext, lang)
+                sess = sess0
+                if (sess0 == null) {
+                    runOnUiThread {
+                        error = "مش قادر أبدأ محرك TinyASR — جرّب تاني"
+                        liveOn = false
+                        status = "فشل التشغيل"
+                    }
+                    return@Thread
+                }
+                val minBuf = AudioRecord.getMinBufferSize(
+                    16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+                )
+                val bufSize = if (minBuf > 0) maxOf(minBuf * 2, 4096) else 4096
+                var record = AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    16000,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    bufSize
+                )
+                if (record.state != AudioRecord.STATE_INITIALIZED) {
+                    runCatching { record.release() }
+                    record = AudioRecord(
+                        MediaRecorder.AudioSource.MIC,
+                        16000,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        bufSize
+                    )
+                }
+                audioRec = record
+                if (record.state != AudioRecord.STATE_INITIALIZED) {
+                    runOnUiThread {
+                        error = "مش قادر أفتح المايك"
+                        liveOn = false
+                        status = "فشل التسجيل"
+                    }
+                    return@Thread
+                }
+                val pcmBuf = ByteArrayOutputStream()
+                record.startRecording()
+                val buf = ByteArray(3200)
+                while (!stopFlag) {
+                    val n = record.read(buf, 0, buf.size)
+                    if (n < 0) break
+                    if (n <= 0) continue
+                    pcmBuf.write(buf, 0, n)
+                    val s = sess
+                    if (s != null) {
+                        val samples = n / 2
+                        if (samples > 0) {
+                            val arr = FloatArray(samples)
+                            var i = 0
+                            while (i < samples) {
+                                val lo = buf[i * 2].toInt() and 0xFF
+                                val hi = buf[i * 2 + 1].toInt()
+                                arr[i] = (((hi shl 8) or lo).toShort()).toFloat() / 32768f
+                                i++
+                            }
+                            if (s.push(arr)) {
+                                val f = s.finalText.trim()
+                                val p = s.partialText
+                                runOnUiThread {
+                                    liveText = f
+                                    livePartial = p
+                                }
+                            }
+                        }
+                    }
+                }
+                runCatching { record.stop() }
+                runCatching { record.release() }
+                audioRec = null
+                runOnUiThread { liveOn = false; status = "خلص التسجيل — بجمّع النص النهائي…"; pct = 3 }
+                val pcm = pcmBuf.toByteArray()
+                if (sess != null) {
+                    runCatching { sess!!.finish() }
+                    val f = sess!!.finalText.trim()
+                    val p = sess!!.partialText
+                    runCatching { sess!!.free() }
+                    sess = null
+                    runOnUiThread { liveText = f; livePartial = p }
+                }
+                if (pcm.size < 3200) {
+                    runOnUiThread {
+                        error = "التسجيل قصير جدًا"
+                        pct = -1
+                        status = "مفيش كلام"
+                    }
+                    return@Thread
+                }
+                // تمريرة تانية أدق على كل الصوت (نص كامل + ترقيم وحروف كبيرة + توقيت كلمات)
+                var text = ""
+                val r = TinyAsr.transcribePcm(applicationContext, pcm, lang) { p2 ->
+                    runOnUiThread { pct = p2 }
+                }
+                if (r.ok) text = r.text
+                if (text.isBlank()) {
+                    val lf = liveText.trim()
+                    val lp = livePartial.trim()
+                    text = (lf + " " + lp).trim()
+                }
+                if (text.isBlank()) {
+                    runOnUiThread {
+                        error = "مفيش كلام واضح في التسجيل"
+                        pct = -1
+                        status = "خلص"
+                    }
+                    return@Thread
+                }
+                val finalTxt = text
+                val baseName = "تسجيل مباشر " + java.text.SimpleDateFormat(
+                    "yyyy-MM-dd HH:mm", java.util.Locale.US
+                ).format(java.util.Date())
+                saveNote(finalTxt, baseName, null)
+                runOnUiThread {
+                    finalText = finalTxt
+                    liveText = finalTxt
+                    livePartial = ""
+                    pct = 100
+                    status = "جاهز ✓ — النص محفوظ في ملاحظة واتنسخ على الحافظة"
+                }
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    error = "التسجيل وقف: " + (e.message ?: "خطأ")
+                    liveOn = false
+                    status = "فشل التسجيل"
+                }
+            } finally {
+                runCatching {
+                    audioRec?.stop()
+                    audioRec?.release()
+                }
+                runCatching { sess?.free() }
+            }
+        }
+        t.isDaemon = true
+        t.start()
+    }
+
     private fun handle(uri: Uri) {
+        if (busy) return
+        mode = "file"
         busy = true
         error = ""
         pct = -1
+        finalText = ""
+        savedId = ""
+        liveText = ""
+        livePartial = ""
         lifecycleScope.launch {
             val name = withContext(Dispatchers.IO) { ImportDoc.displayName(this@AudioTextActivity, uri) }
             val mime = runCatching { contentResolver.getType(uri) ?: "" }.getOrDefault("")
@@ -140,29 +439,11 @@ class AudioTextActivity : ComponentActivity() {
                 status = "فشل الاستيراد"
                 return@launch
             }
-            if (!Transcribe.isReady(this@AudioTextActivity)) {
-                status = "بينزّل موديل التفريغ العربي (٣١٨ م.ب) — مرة واحدة بس، سيبه شغال…"
-                pct = 0
-                val ok = withContext(Dispatchers.IO) {
-                    Transcribe.downloadModel(this@AudioTextActivity) { p, _ ->
-                        runOnUiThread { pct = p }
-                    }
-                }
-                if (!ok) {
-                    runCatching { ModelDownloads.finish() }
-                    busy = false
-                    pct = -1
-                    error = "مش قادر أنزّل الموديل — جرّب لما يكون فيه نت كويس"
-                    status = "التفريغ محتاج الموديل"
-                    return@launch
-                }
-            }
+            val langPick = langSel
             status = "بيفرّغ الملف لنص… (الملفات الطويلة بتاخد وقت)"
-            val res = withContext(Dispatchers.IO) {
-                Transcribe.transcribe(this@AudioTextActivity, file) { p ->
-                    runOnUiThread { pct = p }
-                }
-            }
+            val res = transcribeFile(file, langPick, { p -> runOnUiThread { pct = p } }, { s ->
+                runOnUiThread { status = s }
+            })
             if (!res.ok) {
                 busy = false
                 pct = -1
@@ -171,31 +452,91 @@ class AudioTextActivity : ComponentActivity() {
                 return@launch
             }
             val baseName = name.substringBeforeLast('.').trim().ifBlank { file.nameWithoutExtension }
-            val lines = TranscriptNotes.linesOf(res.text)
-            val blocks = ArrayList<Block>()
-            blocks.add(
-                Block(
-                    type = BlockType.AUDIO,
-                    audioName = baseName,
-                    audioPath = file.absolutePath,
-                    transcript = res.text
+            withContext(Dispatchers.IO) { saveNote(res.text, baseName, file) }
+            busy = false
+            pct = 100
+            finalText = res.text
+            status = "جاهز ✓"
+        }
+    }
+
+    private suspend fun transcribeFile(
+        file: File,
+        langPick: String,
+        onProgress: (Int) -> Unit,
+        onStatus: (String) -> Unit
+    ): Transcribe.Result = withContext(Dispatchers.IO) {
+        var lastErr = ""
+        if (TinyAsrNative.available) {
+            var lang: String? = if (langPick == "auto") null else langPick
+            if (lang == null) {
+                val pcmAll = runCatching { Transcribe.decodeToPcm16k(file) }.getOrNull()
+                if (pcmAll != null) {
+                    lang = runCatching { TinyAsr.detectLang(this@AudioTextActivity, pcmAll) }.getOrNull()
+                }
+            }
+            val langCode: String = lang ?: "ar"
+            if (!TinyAsr.isReady(this@AudioTextActivity, langCode)) {
+                onStatus("بينزّل موديل TinyASR ${TinyAsr.langLabel(langCode)} (~٣٥ ميجا) — مرة واحدة بس…")
+                ModelDownloads.begin("موديل TinyASR — ${TinyAsr.langLabel(langCode)} (~٣٥ ميجا)") { }
+                val ok = runCatching { TinyAsr.download(this@AudioTextActivity, langCode) }
+                    .getOrDefault(false)
+                if (!ok) lastErr = "مش قادر أنزّل موديل TinyASR — جرّب لما يكون فيه نت كويس"
+            }
+            if (TinyAsr.isReady(this@AudioTextActivity, langCode)) {
+                onStatus("بيفرّغ الملف لنص…")
+                val r = TinyAsr.transcribeAudio(this@AudioTextActivity, file, langCode) { p -> onProgress(p) }
+                if (r.ok) return@withContext r
+                lastErr = r.message
+            }
+        }
+        if (!Transcribe.isVoskReady(this@AudioTextActivity)) {
+            onStatus("بينزّل موديل التفريغ (Vosk) — مرة واحدة بس…")
+            val ok = runCatching {
+                Transcribe.downloadModel(this@AudioTextActivity) { p, _ -> onProgress(p) }
+            }.getOrDefault(false)
+            if (!ok) {
+                return@withContext Transcribe.Result(
+                    false, "", lastErr.ifBlank { "مش قادر أنزّل موديل التفريغ — جرّب لما يكون فيه نت كويس" }
                 )
-            )
+            }
+        }
+        onStatus("بيفرّغ الملف لنص…")
+        val r = Transcribe.transcribe(this@AudioTextActivity, file, { p -> onProgress(p) }, forceVosk = true)
+        if (r.ok) r else Transcribe.Result(false, "", r.message.ifBlank {
+            lastErr.ifBlank { "التفريغ فشل" }
+        })
+    }
+
+    /** يحفظ النص ملاحظة جديدة (ومعاه مقطع الصوت لو موجود) وينسخه على الحافظة. */
+    private fun saveNote(text: String, baseName: String, file: File?) {
+        try {
+            val lines = TranscriptNotes.linesOf(text)
+            val blocks = ArrayList<Block>()
+            if (file != null && file.exists()) {
+                blocks.add(
+                    Block(
+                        type = BlockType.AUDIO,
+                        audioName = baseName,
+                        audioPath = file.absolutePath,
+                        transcript = text
+                    )
+                )
+            }
             if (lines.isEmpty()) {
-                blocks.add(Block(spans = listOf(Span(res.text))))
+                blocks.add(Block(spans = listOf(Span(text))))
             } else {
                 for (line in lines) blocks.add(Block(spans = listOf(Span(line))))
             }
-            val saved = withContext(Dispatchers.IO) {
-                var doc = Doc(title = "تفريغ: " + baseName, blocks = blocks)
-                doc = NoteDates.withToday(doc)
-                Documents.save(this@AudioTextActivity, doc)
+            var doc = Doc(title = "تفريغ: " + baseName, blocks = blocks)
+            doc = NoteDates.withToday(doc)
+            val saved = Documents.save(applicationContext, doc)
+            runOnUiThread {
+                savedId = saved.id
+                runCatching { Exporter.copy(this@AudioTextActivity, text) }
+                ToastCompat.show(this@AudioTextActivity, "اتحفظت ملاحظة بالنص واتنسخ على الحافظة")
             }
-            runCatching { Exporter.copy(this@AudioTextActivity, res.text) }
-            ToastCompat.show(this@AudioTextActivity, "اتحفظت ملاحظة بالنص واتنسخ على الحافظة")
-            busy = false
-            pct = 100
-            openNote(saved.id)
+        } catch (e: Exception) {
         }
     }
 

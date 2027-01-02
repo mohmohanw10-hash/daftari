@@ -2982,6 +2982,113 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
             )
         }
 
+        // ------------------------------------------------ ٥٫٥٨: الجديد
+        SettingsCard(query = q, title = "٥٫٥٨: الجديد") {
+            Text(
+                    "• محرك TinyASR الأوفلاين (مفتوح المصدر، ~٣٥ ميجا للغة) اتضاف جنب Vosk من غير ما Vosk يتشال: تفريغ أدق مع ترقيم وحروف كبيرة تلقائي وتوقيت لكل كلمة، وتحويل مباشر أثناء الكلام. تختار المحرك من هنا أو من قايمة ☰ في الكيبورد: «محرك الأوفلاين: TinyASR / فوسك Vosk» — والاتنين متاحين دائمًا، والنت شغال = أونلاين جوجل زي ما هو.
+" +
+                    "• أداة «ملف صوتي → نص» بقت وضعين: 🎤 تسجيل مباشر يحوّل الكلام نص وهو بيتكلم (وبعد الإيقاف تمريرة تانية أدق على نفس التسجيل)، و📁 اختيار ملف صوتي يتفرّغ بالكامل (بكشف اللغة تلقائيًا). الاتنين ليهم ويدجتس على الشاشة، وداخلين في أدوات الفقاعة العائمة وشريط أدوات الإشعار.
+" +
+                    "• قلم الصور: سنان الحروف (س ش ص) بقت طبيعية زي الكتابة بالإيد — التنعيم خفيف جدًا (١٨٪) ومفيش أي فرد أو تسوية للحروف.
+" +
+                    "• وضع «سطور» المرن: تختار «شريط الكتابة» (شريط نصف شفاف تحت الصورة تكتب فيه حر والكلمة تتثبت لوحدها بعد سكوت ٢–٣ ثواني أو بـ ↵، مع معاينة مصغّرة لمكانها النهائي) أو «التثبيت المباشر» بتأخير من ١ لـ ٤ ثواني تعدّله من هنا.
+" +
+                    "• نوعين قلم جداد: ✏️ قلم رصاص (أرفع وشبه شفاف) و🖌 فرشاة (أسمك بأطراف رفيعة وانتفاخ في النص) جنب 🖊 قلم الحبر.
+" +
+                    "• سلايدر زوم في محرر الصورة على الجنب اليمين: اسحب بإصبعك لفوق/لتحت تكبّر وتصغّر.",
+                style = MaterialTheme.typography.labelSmall
+            )
+            Spacer(Modifier.height(6.dp))
+            Text("محرك التفريغ الأوفلاين:", style = MaterialTheme.typography.labelMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                    selected = settings.offlineEngine == "tinyasr",
+                    onClick = { settings.click(); settings.setOfflineEngine("tinyasr") },
+                    label = { Text("TinyASR (الجديد)") }
+                )
+                FilterChip(
+                    selected = settings.offlineEngine == "vosk",
+                    onClick = { settings.click(); settings.setOfflineEngine("vosk") },
+                    label = { Text("فوسك Vosk") }
+                )
+            }
+            Text(
+                "TinyASR: أدق مع ترقيم وحروف كبيرة توقيت كلمات وموديل ~٣٥ ميجا لكل لغة. Vosk: الموديلات القديمة (~١٠٠–٣١٨ ميجا) لسه شغالة زي ما هي. لو المختار مش محمّل بنستخدم التاني تلقائيًا.",
+                style = MaterialTheme.typography.labelSmall
+            )
+            Spacer(Modifier.height(4.dp))
+            for (lg in TinyAsr.LANGS) {
+                val ttl = TinyAsr.langLabel(lg)
+                val rdy = TinyAsr.isReady(context, lg)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "موديل TinyASR $ttl: " + if (rdy) "محمّل ✓" else "مش محمّل (~٣٥ ميجا)",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    TextButton(onClick = {
+                        if (rdy) {
+                            TinyAsr.delete(context, lg)
+                            ToastCompat.show(context, "اتمسح موديل TinyASR $ttl")
+                        } else {
+                            TinyAsr.startDownload(context, lg)
+                        }
+                    }) { Text(if (rdy) "حذف" else "تنزيل") }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text("وضع «سطور» في محرر الصورة:", style = MaterialTheme.typography.labelMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                    selected = settings.photoLineMode == "strip",
+                    onClick = { settings.click(); settings.setPhotoLineMode("strip") },
+                    label = { Text("شريط الكتابة تحت") }
+                )
+                FilterChip(
+                    selected = settings.photoLineMode == "direct",
+                    onClick = { settings.click(); settings.setPhotoLineMode("direct") },
+                    label = { Text("التثبيت المباشر") }
+                )
+            }
+            Text(
+                "شريط الكتابة: تكتب حر في شريط نصف شفاف تحت الصورة، والمعاينة المصغّرة بتوريك مكان الكلمة في السطر، وتتثبت لوحدها بعد سكوت (أو بـ ↵). التثبيت المباشر: تكتب في مكانها وبعد التأخير تتثبّت.",
+                style = MaterialTheme.typography.labelSmall
+            )
+            Spacer(Modifier.height(4.dp))
+            Text("مدة التأخير قبل التثبيت: " + settings.photoLineDelay + " ثانية", style = MaterialTheme.typography.labelMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (sec in 1..4) {
+                    FilterChip(
+                        selected = settings.photoLineDelay == sec,
+                        onClick = { settings.click(); settings.setPhotoLineDelay(sec) },
+                        label = { Text(sec.toString() + " ث") }
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text("شكل القلم في محرر الصورة:", style = MaterialTheme.typography.labelMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                    selected = settings.photoPenStyle == "pen",
+                    onClick = { settings.click(); settings.setPhotoPenStyle("pen") },
+                    label = { Text("🖊 حبر") }
+                )
+                FilterChip(
+                    selected = settings.photoPenStyle == "pencil",
+                    onClick = { settings.click(); settings.setPhotoPenStyle("pencil") },
+                    label = { Text("✏️ رصاص") }
+                )
+                FilterChip(
+                    selected = settings.photoPenStyle == "brush",
+                    onClick = { settings.click(); settings.setPhotoPenStyle("brush") },
+                    label = { Text("🖌 فرشاة") }
+                )
+            }
+        }
+
         // ------------------------------------------------ ٥٫٥٧: الجديد
         SettingsCard(query = q, title = "٥٫٥٧: الجديد") {
             Text(
@@ -3896,7 +4003,7 @@ fun SettingsTab(onClose: () -> Unit, onOpenTab: (String) -> Unit = {}) {
 
         SettingsCard(query = q, title = "عن دفتري") {
             Text(
-                "دفتري ٥٫٥٧ — محرر ملاحظات ومسجل صوتي وأدوات ومسبحة ومواقيت صلاة وأذان وقبلة وماسح مستندات وكيبورد دفتري، كله على جهازك من غير إنترنت.",
+                "دفتري ٥٫٥٨ — محرر ملاحظات ومسجل صوتي وأدوات ومسبحة ومواقيت صلاة وأذان وقبلة وماسح مستندات وكيبورد دفتري، كله على جهازك من غير إنترنت.",
                 style = MaterialTheme.typography.bodySmall
             )
             Spacer(Modifier.height(4.dp))
@@ -4055,6 +4162,7 @@ private val settingsKeywords = mapOf(
     "٥٫٤٦: الجديد" to "٥٫٤٦ جديد كيبورد لوحة مفاتيح ٤ صفوف حروف ذ إيموجي أسهم مؤشر منسوخات تصحيح إملاء صوت اهتزاز مسافة الوضع السابق اختيار الكيبورد",
     "٥٫٤٧: الجديد" to "٥٫٤٧ جديد حافظة النصوص صفحة مضغوطة نافذة التعديل أكبر اتجاه النص فقاعة تبديل أشكال الحروف أرقام خلف الصف العلوي الفاصلة زر الإيموجي الكتابة بالصوت إلحاق مسافة المثبتة كيبورد دفتري",
     "٥٫٤٨: الجديد" to "٥٫٤٨ جديد كيبورد دفتري كتابة بالصوت أونلاين جوجل أوفلاين فوسك Vosk موديل كبير صغير موديلات الصوت سلوك زر المسح زر المسح ⌫ مسح كلمة ضغطتين حرف صوت الأزرار نقرة طقطقة فقاعة الحرف أرقام فوق الحرف المسافة سحب تبديل اللغة Caps Lock ⇧ قايمة الأشكال فوق المفتاح دقة",
+    "٥٫٥٨: الجديد" to "٥٫٥٨ جديد TinyASR فوسك Vosk محرك أوفلاين ترقيم حروف كبيرة توقيت كلمات تحويل مباشر ملف صوتي نص ويدجت فقاعة شريط الأدوات سطور شريط الكتابة التثبيت المباشر تأخير ١ ٢ ٣ ٤ ثواني قلم رصاص فرشاة حبر سلايدر زوم سنان الحروف طبيعية تنعيم خفيف",
     "٥٫٥٧: الجديد" to "٥٫٥٧ جديد وصف الصورة فوق صورتها نص عادي يتعدل يظهر ترتيب الأوصاف وصف ٢ بعد صورة ١ تحسين الخط تلقائيًا سنان الحروف السين الشين الصاد فرد تسوية تنعيم خفيف سماكة موحدة أطراف مستدقة",
     "٥٫٥٦: الجديد" to "٥٫٥٦ جديد وصف الصورة فوق صورتها ترتيب الأوصاف رقم الصورة خط فاصل أطراف القلم أقل استدباق مش زي الشعر ضغطة خفيفة نقطة تحسين الخط تلقائيًا تنعيم تسوية سماكة موحدة خطاط وضع تلقائي ملاءمة كاملة محرر الصورة زوم تكبير كتابة باليد في سطور سطور سطر جديد RTL التفاف كلام كتير",
     "٥٫٥٥: الجديد" to "٥٫٥٥ جديد الكتابة على الصورة إضافة صورة أخرى صور متعددة صور كتير وصف الصورة رقم الصورة خط فاصل فاصل وصف فوق الصورة خانة الوصف أكبر وأوضح خط القلم أملس مستدبقة tapered محرر الصورة شيت الصورة تحديد متعدد قايمة الملاحظات ضغطة مطوّلة تحديد الكل تصنيف نسخ النصوص مشاركة النصوص حذف جماعي",

@@ -587,6 +587,19 @@
                 android:resource="@xml/audio_text_widget_info" />
         </receiver>
 
+        <!-- ٥٫٥٨: ويدجت «تحويل مباشر» (كلام → نص أثناء الكلام) -->
+        <receiver
+            android:name=".AudioLiveWidgetProvider"
+            android:exported="false"
+            android:label="دفتري: تحويل مباشر">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/audio_live_widget_info" />
+        </receiver>
+
         <!-- ٥٫٢٤: ويدجت OCR من الصور -->
         <receiver
             android:name=".ImageOcrWidgetProvider"

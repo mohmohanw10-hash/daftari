@@ -3212,6 +3212,26 @@ class DaftariKeyboardService : InputMethodService() {
         toggleRow("تصحيح الإملاء", KbPrefs.autoCorrect(this)) { KbPrefs.setAutoCorrect(this, it) }
         toggleRow("حرف كبير أول الجملة", KbPrefs.autoCap(this)) { KbPrefs.setAutoCap(this, it) }
         toggleRow("مسافة تلقائية بعد النقطة", KbPrefs.autoSpace(this)) { KbPrefs.setAutoSpace(this, it) }
+        val engName = if (Settings(this).offlineEngine == "tinyasr") "TinyASR (الجديد)" else "فوسك Vosk"
+        row("محرك الأوفلاين: $engName") {
+            val s = Settings(this)
+            s.setOfflineEngine(if (s.offlineEngine == "tinyasr") "vosk" else "tinyasr")
+            renderKeys()
+        }
+        for (lg in TinyAsr.LANGS) {
+            val ttl = TinyAsr.langLabel(lg)
+            val rdy = TinyAsr.isReady(this, lg)
+            row("موديل TinyASR $ttl: " + if (rdy) "محمّل ✓ (اضغط للحذف)" else "تنزيل (~٣٥ ميجا)") {
+                if (rdy) {
+                    TinyAsr.delete(this, lg)
+                    ToastCompat.show(this, "اتمسح موديل TinyASR $ttl")
+                } else {
+                    TinyAsr.startDownload(this, lg)
+                    ToastCompat.show(this, "بيحمّل موديل TinyASR $ttl — كمّل عادي")
+                }
+                renderKeys()
+            }
+        }
         for (inf in KbModel.ALL) {
             val ready = KbModel.isReady(this, inf.id)
             row("موديل صوت ${inf.title}: " + if (ready) "محمّل ✓ (اضغط للحذف)" else "تنزيل (${inf.mb} ميجا)") {
@@ -3637,16 +3657,27 @@ class DaftariKeyboardService : InputMethodService() {
         }
     }
 
-    /** ٥٫٤٨: لما النت يكون مقطوع فعلاً — Vosk (الكبير أولاً لو محمّل) أو أوفلاين الجهاز. */
+    /** ٥٫٤٨ + ٥٫٥٨: لما النت يكون مقطوع فعلاً — المحرك الأوفلاين المختار (TinyASR أو Vosk)، وبعدين التاني لو المختار مش محمّل، وبعدين أوفلاين الجهاز. */
     private fun routeOffline(code: String) {
-        if (KbModel.readyLang(this, code)) {
-            val kind = KbModel.activeKind(this, code)
-            val name = when (kind) {
-                "big" -> "الموديل الكبير"
-                "small" -> "الموديل الصغير"
-                else -> "موديل أوفلاين"
-            }
-            showVoiceEngine("أوفلاين (Vosk — $name)")
+        val engine = Settings(this).offlineEngine
+        val tinyReady = TinyAsrNative.available && TinyAsr.isReady(this, code)
+        val voskReady = KbModel.readyLang(this, code)
+        fun voskName(): String = when (KbModel.activeKind(this, code)) {
+            "big" -> "الموديل الكبير"
+            "small" -> "الموديل الصغير"
+            else -> "موديل أوفلاين"
+        }
+        if (engine == "tinyasr" && tinyReady) {
+            showVoiceEngine("أوفلاين (TinyASR)")
+            startTinyAsr(code)
+        } else if (engine != "tinyasr" && voskReady) {
+            showVoiceEngine("أوفلاين (Vosk — ${voskName()})")
+            startVosk(code)
+        } else if (tinyReady) {
+            showVoiceEngine("أوفلاين (TinyASR)")
+            startTinyAsr(code)
+        } else if (voskReady) {
+            showVoiceEngine("أوفلاين (Vosk — ${voskName()})")
             startVosk(code)
         } else {
             showVoiceEngine("أوفلاين (الجهاز)")
@@ -3920,6 +3951,127 @@ class DaftariKeyboardService : InputMethodService() {
                 }
                 runCatching { rec?.close() }
                 runCatching { model?.close() }
+                voiceRecord = null
+                val me = Thread.currentThread()
+                handler.post {
+                    if (voiceThread === me) {
+                        voiceThread = null
+                        if (speech == null) {
+                            voiceActive = false
+                            updateVoiceButton()
+                        }
+                    }
+                }
+            }
+        }
+        voiceThread = t
+        t.isDaemon = true
+        t.start()
+    }
+
+    /** ٥٫٥٨: كتابة بالصوت أوفلاين بمحرك TinyASR — تحويل مباشر أثناء الكلام مع ترقيم وحروف كبيرة تلقائيًا. */
+    private fun startTinyAsr(code: String) {
+        stopVoiceInternal()
+        voiceStop = false
+        voiceLastPartial = ""
+        voiceComposing = ""
+        voiceSession++
+        val mySession = voiceSession
+        voiceActive = true
+        updateVoiceButton()
+        val app = applicationContext
+        val langCode = when (code) {
+            "ar", "en", "fr" -> code
+            else -> "ar"
+        }
+        val t = Thread {
+            var live: TinyAsr.Live? = null
+            var audioRec: AudioRecord? = null
+            try {
+                val sess = TinyAsr.sessionNew(app, langCode)
+                live = sess
+                if (sess == null) {
+                    handler.post { ToastCompat.show(app, "مش قادر أبدأ TinyASR — نزّل الموديل من إعدادات الكيبورد", true) }
+                } else {
+                    val minBuf = AudioRecord.getMinBufferSize(
+                        16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+                    )
+                    val bufSize = if (minBuf > 0) maxOf(minBuf * 2, 4096) else 4096
+                    var record = AudioRecord(
+                        MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                        16000,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        bufSize
+                    )
+                    if (record.state != AudioRecord.STATE_INITIALIZED) {
+                        runCatching { record.release() }
+                        record = AudioRecord(
+                            MediaRecorder.AudioSource.MIC,
+                            16000,
+                            AudioFormat.CHANNEL_IN_MONO,
+                            AudioFormat.ENCODING_PCM_16BIT,
+                            bufSize
+                        )
+                    }
+                    audioRec = record
+                    if (record.state != AudioRecord.STATE_INITIALIZED) {
+                        handler.post { ToastCompat.show(app, "مش قادر أفتح المايك", true) }
+                    } else {
+                        voiceRecord = record
+                        record.startRecording()
+                        val buf = ByteArray(3200)
+                        var committedLen = 0
+                        fun commitNew() {
+                            val full = sess.finalText.trim()
+                            if (full.length > committedLen) {
+                                val delta = full.substring(committedLen).trim()
+                                committedLen = full.length
+                                if (delta.isNotEmpty()) {
+                                    val fixed = runCatching { KbLearn.fixOfflineText(app, langCode, delta) }
+                                        .getOrDefault(delta)
+                                    commitVoiceFinal(fixed, mySession)
+                                }
+                            }
+                        }
+                        while (!voiceStop) {
+                            val n = record.read(buf, 0, buf.size)
+                            if (n < 0) break
+                            if (n <= 0) continue
+                            val samples = n / 2
+                            if (samples <= 0) continue
+                            val arr = FloatArray(samples)
+                            var i = 0
+                            while (i < samples) {
+                                val lo = buf[i * 2].toInt() and 0xFF
+                                val hi = buf[i * 2 + 1].toInt()
+                                arr[i] = (((hi shl 8) or lo).toShort()).toFloat() / 32768f
+                                i++
+                            }
+                            if (sess.push(arr)) {
+                                commitNew()
+                                val part = sess.partialText
+                                if (part.isNotEmpty()) updateVoicePartial(part, mySession)
+                                else if (voiceComposing.isNotEmpty()) updateVoicePartial("", mySession)
+                            }
+                        }
+                        if (sess.finish()) commitNew()
+                        val part = sess.partialText
+                        if (part.isNotEmpty()) {
+                            val fixed = runCatching { KbLearn.fixOfflineText(app, langCode, part) }
+                                .getOrDefault(part)
+                            commitVoiceFinal(fixed, mySession)
+                        }
+                    }
+                }
+            } catch (e: Throwable) {
+                handler.post { ToastCompat.show(app, "الكتابة بالصوت وقفت — جرّب تاني", true) }
+            } finally {
+                runCatching {
+                    audioRec?.stop()
+                    audioRec?.release()
+                }
+                runCatching { live?.free() }
                 voiceRecord = null
                 val me = Thread.currentThread()
                 handler.post {

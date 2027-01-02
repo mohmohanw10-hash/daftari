@@ -293,6 +293,22 @@ class Settings(ctx: Context) {
     var photoAutoFit by mutableStateOf(bool("photo_auto_fit", true))
         private set
 
+    /** ٥٫٥٨: محرك التفريغ الأوفلاين — tinyasr (الجديد) أو vosk (القديم، لسه موجود). */
+    var offlineEngine by mutableStateOf(str("offline_engine", "tinyasr"))
+        private set
+
+    /** ٥٫٥٨: طريقة «سطور» في محرر الصورة — strip (شريط كتابة تحت) أو direct (تثبيت مباشر بتأخير). */
+    var photoLineMode by mutableStateOf(str("photo_line_mode", "strip"))
+        private set
+
+    /** ٥٫٥٨: تأخير تثبيت الكتابة في «سطور» بالثواني (١–٤). */
+    var photoLineDelay by mutableStateOf(integer("photo_line_delay", 2).coerceIn(1, 4))
+        private set
+
+    /** ٥٫٥٨: شكل القلم في محرر الصورة — pen (حبر) / pencil (رصاص) / brush (فرشاة). */
+    var photoPenStyle by mutableStateOf(str("photo_pen_style", "pen"))
+        private set
+
     /** ٥٫٢٣: توقيت الجمل في التفريغ (كل سطر يدوس يشتغل من وقته). */
     var transcriptTimings by mutableStateOf(bool("transcript_timings", true))
         private set
@@ -893,6 +909,34 @@ class Settings(ctx: Context) {
     fun setPhotoAutoFit(v: Boolean) {
         photoAutoFit = v
         sp.edit().putBoolean("photo_auto_fit", v).apply()
+    }
+
+    @JvmName("updateOfflineEngine")
+    fun setOfflineEngine(v: String) {
+        val m = if (v == "vosk") "vosk" else "tinyasr"
+        offlineEngine = m
+        sp.edit().putString("offline_engine", m).apply()
+    }
+
+    @JvmName("updatePhotoLineMode")
+    fun setPhotoLineMode(v: String) {
+        val m = if (v == "direct") "direct" else "strip"
+        photoLineMode = m
+        sp.edit().putString("photo_line_mode", m).apply()
+    }
+
+    @JvmName("updatePhotoLineDelay")
+    fun setPhotoLineDelay(v: Int) {
+        val m = v.coerceIn(1, 4)
+        photoLineDelay = m
+        sp.edit().putInt("photo_line_delay", m).apply()
+    }
+
+    @JvmName("updatePhotoPenStyle")
+    fun setPhotoPenStyle(v: String) {
+        val m = if (v == "pencil" || v == "brush") v else "pen"
+        photoPenStyle = m
+        sp.edit().putString("photo_pen_style", m).apply()
     }
 
     @JvmName("updateTranscriptTimings")

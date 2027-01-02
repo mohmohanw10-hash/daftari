@@ -66,7 +66,17 @@ object Transcribe {
         return File(models, MODEL_DIR_NAME)
     }
 
-    fun isReady(ctx: Context): Boolean = isUsableDir(modelPath(ctx))
+    fun isVoskReady(ctx: Context): Boolean = isUsableDir(modelPath(ctx))
+
+    /** ٥٫٥٨: المحرك الأوفلاين المختار في الإعدادات (tinyasr / vosk). */
+    fun tinyChosen(ctx: Context): Boolean {
+        val sp = ctx.applicationContext.getSharedPreferences("daftari_settings", Context.MODE_PRIVATE)
+        return (sp.getString("offline_engine", "tinyasr") ?: "tinyasr") != "vosk"
+    }
+
+    /** ٥٫٥٨: فيه محرك تفريغ جاهز — TinyASR لو مختار ومحمّل، أو Vosk. */
+    fun isReady(ctx: Context): Boolean =
+        (tinyChosen(ctx) && TinyAsr.isReady(ctx, "ar")) || isVoskReady(ctx)
 
     private fun zipUrl(): String = "https://alphacephei.com/vosk/models/$MODEL_DIR_NAME.zip"
 
@@ -78,6 +88,18 @@ object Transcribe {
         if (isReady(ctx)) {
             onProgress(100, 0L)
             return@withContext true
+        }
+        // ٥٫٥٨: لو المحرك المختار TinyASR ومكتبته موجودة: ننزّل موديله (~٣٥ ميجا) بدل موديل Vosk الكبير
+        if (tinyChosen(ctx) && TinyAsrNative.available) {
+            ModelDownloads.begin("موديل تفريغ التسجيل (TinyASR) — حوالي ٣٥ ميجا") {
+                ModelDownloads.runInBackground { downloadModel(ctx) }
+            }
+            val ok = TinyAsr.download(ctx, "ar")
+            if (ok) {
+                onProgress(100, 0L)
+                return@withContext true
+            }
+            return@withContext false
         }
         // شاشة التقدّم المشتركة (ميجا / المجموع) مع زرار «جرّب تاني»
         ModelDownloads.begin("موديل تفريغ التسجيل (Vosk) — حوالي ٣١٨ ميجا") {
@@ -177,10 +199,26 @@ object Transcribe {
     suspend fun transcribe(
         ctx: Context,
         audio: File,
-        onProgress: (Int) -> Unit = {}
+        onProgress: (Int) -> Unit = {},
+        forceVosk: Boolean = false
     ): Result = withContext(Dispatchers.IO) {
         if (!audio.exists()) return@withContext Result(false, "", "ملف التسجيل مش موجود")
         if (!isReady(ctx)) {
+            return@withContext Result(
+                false,
+                "",
+                "موديل التفريغ مش محمّل — حمّله من زرار «تفريغ تلقائي» الأول"
+            )
+        }
+        // ٥٫٥٨: TinyASR أولاً لو مختار وجاهز (تمريرة كاملة أدق + ترقيم وحروف كبيرة + توقيت كلمات)
+        if (!forceVosk && tinyChosen(ctx) && TinyAsrNative.available && TinyAsr.isReady(ctx, "ar")) {
+            onProgress(3)
+            val tr = TinyAsr.transcribeAudio(ctx, audio, "ar") { p -> onProgress(p) }
+            if (tr.ok) return@withContext tr
+            if (!isVoskReady(ctx)) return@withContext tr
+            onProgress(5)
+        }
+        if (!isVoskReady(ctx)) {
             return@withContext Result(
                 false,
                 "",
@@ -317,7 +355,7 @@ object Transcribe {
     }
 
     /** لو مفيش توقيت كلمات: نقسم النص بالتساوي على طول التسجيل (زي النسخ القديمة). */
-    private fun fallbackSegments(clean: String, durationMs: Long): List<Seg> {
+    internal fun fallbackSegments(clean: String, durationMs: Long): List<Seg> {
         val lines = TranscriptNotes.linesOf(clean)
         if (lines.isEmpty()) return listOf(Seg(0L, durationMs.coerceAtLeast(0L), clean))
         val dur = durationMs.coerceAtLeast(lines.size.toLong() * 1000L)
@@ -356,7 +394,7 @@ object Transcribe {
     }
 
     /** فك ترميز الصوت وتحويله لـ PCM ١٦ كيلو هرتز مونو ١٦ بت. */
-    private fun decodeToPcm16k(file: File): ByteArray? {
+    internal fun decodeToPcm16k(file: File): ByteArray? {
         val extractor = MediaExtractor()
         try {
             extractor.setDataSource(file.absolutePath)

@@ -33,6 +33,7 @@
     <string name="widget_latest_notes_desc">آخر الملاحظات اللي اتعدلت</string>
     <string name="widget_quick_search_desc">يفتح البحث السريع والكيبورد جاهز</string>
     <string name="widget_audio_text_desc">يختار ملف صوتي ويفرّغه لنص</string>
+    <string name="widget_audio_live_desc">تسجيل مباشر: تتكلم والكلام يتحوّل نص وهو بيتكلم</string>
     <string name="widget_image_ocr_desc">ياخد صورة ويستخرج نصها</string>
     <string name="widget_links_desc">آخر الروابط المحفوظة في روابطي</string>
     <string name="widget_save_link_desc">يحفظ الرابط اللي في الحافظة على طول</string>

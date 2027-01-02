@@ -758,7 +758,8 @@ class BubbleService : Service() {
             "pdfreader" -> openTab(MainActivity.TAB_TOOLS, sub = "pdfreader")
             "tasks" -> openTab(MainActivity.TAB_EDITOR, tasks = true)
             "ocr" -> openToolActivity(ImageOcrActivity::class.java)
-            "audiotranscript" -> openToolActivity(AudioTextActivity::class.java)
+            "audiotranscript" -> openAudioText(AudioTextActivity.MODE_FILE)
+            "audiolive" -> openAudioText(AudioTextActivity.MODE_LIVE)
             "links" -> openTab(MainActivity.TAB_TOOLS, sub = "links")
             "reader" -> openTab(MainActivity.TAB_TOOLS, sub = "reader")
             "save_clip_link" -> openToolActivity(QuickSaveLinkActivity::class.java)
@@ -1309,6 +1310,20 @@ class BubbleService : Service() {
         menu?.visibility = View.GONE
     }
 
+    /** ٥٫٥٨: أداة «ملف صوتي → نص» — وضع ملف أو تسجيل مباشر. */
+    private fun openAudioText(mode: String) {
+        try {
+            startActivity(
+                Intent(this, AudioTextActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    putExtra(AudioTextActivity.EXTRA_MODE, mode)
+                }
+            )
+        } catch (e: Exception) {
+            ToastCompat.show(this, "مش قادر أفتح الأداة دي", true)
+        }
+    }
+
     private fun openToolActivity(cls: Class<*>) {
         try {
             startActivity(
@@ -1487,6 +1502,7 @@ internal val allDests: List<BubbleDest> = listOf(
     BubbleDest("☑", "المهام", "tasks"),
     BubbleDest("🔤", "OCR من الصور", "ocr"),
     BubbleDest("🎧", "استخراج نص ملف صوتي", "audiotranscript"),
+    BubbleDest("🎤", "تحويل مباشر (كلام → نص)", "audiolive"),
     BubbleDest("🔗", "روابطي", "links"),
     BubbleDest("📖", "وضع القراءة", "reader"),
     BubbleDest("📋", "احفظ من الحافظة", "save_clip_link"),
