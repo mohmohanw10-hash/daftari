@@ -20,9 +20,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          gh release download v5.58-patch -R "${{ github.repository }}" -p v558src.tar.gz -O /tmp/v558src.tar.gz --clobber
-          echo "07660005b1b4d806a0381e47856f838832f8a287535b8b04ae614debb8e874d2  /tmp/v558src.tar.gz" | sha256sum -c -
-          tar -xzf /tmp/v558src.tar.gz -C .
+          gh release download v5.58-patch2 -R "${{ github.repository }}" -p v558src2.tar.gz -O /tmp/v558src2.tar.gz --clobber
+          echo "7bcb9f0017528587accf6798ab02a70771de8e7ce319281b7981e6c7969ac3ea  /tmp/v558src2.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/v558src2.tar.gz -C .
           grep -q 'versionName = "5.58"' app/build.gradle.kts
           grep -q 'versionCode = 74' app/build.gradle.kts
           test -f app/src/main/java/com/daftari/app/V558Guide.kt
